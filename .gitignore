@@ -1,0 +1,31 @@
+# Environment, secrets & private deployment plans
+.env
+.env.*
+!.env.example
+deploy/deployment.md
+
+# Local data & uploads
+data/
+*.db
+*.sqlite
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Go backend artifacts
+server/bin/
+server/tmp/
+server/coverage.out
+server/internal/webui/dist/*
+!server/internal/webui/dist/.gitkeep
+
+# Frontend artifacts
+web/node_modules/
+web/dist/
+web/dev-dist/
+web/.vite/
+web/coverage/

@@ -1,0 +1,29 @@
+# ==============================================================================
+# time-viewer 单容器私有化部署编排
+# 约束：PostgreSQL 16+ 由部署方既有基础设施提供，本文件不捆绑数据库容器。
+# 启动命令（项目根目录执行）：
+#   cp .env.example .env  # 填写 DATABASE_URL 与 APP_SECRET
+#   docker compose -f deploy/docker-compose.yml up -d --build
+# ==============================================================================
+
+services:
+  time-viewer:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: time-viewer:latest
+    container_name: time-viewer
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    env_file:
+      - ../.env
+    environment:
+      APP_ENV: production
+      APP_PORT: 8080
+      DATABASE_URL: ${DATABASE_URL}
+      APP_SECRET: ${APP_SECRET}
+      STORAGE_DIR: /data/uploads
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ../data/uploads:/data/uploads

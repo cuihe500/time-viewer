@@ -1,0 +1,45 @@
+import { create } from "zustand";
+
+export type ViewId = "today" | "gantt" | "calendar" | "kanban" | "list" | "people";
+
+export type SpaceScope =
+  | { kind: "all" }
+  | { kind: "personal" }
+  | { kind: "shared"; projectId?: string };
+
+export type ThemeMode = "light" | "dark";
+
+export interface AppState {
+  activeView: ViewId;
+  spaceScope: SpaceScope;
+  sidebarCollapsed: boolean;
+  theme: ThemeMode;
+  setActiveView: (view: ViewId) => void;
+  setSpaceScope: (scope: SpaceScope) => void;
+  toggleSidebar: () => void;
+  setTheme: (theme: ThemeMode) => void;
+  toggleTheme: () => void;
+}
+
+export function formatSpaceScopeLabel(scope: SpaceScope): string {
+  switch (scope.kind) {
+    case "all":
+      return "全部视角";
+    case "personal":
+      return "仅看个人";
+    case "shared":
+      return "共同项目";
+  }
+}
+
+export const useAppStore = create<AppState>((set) => ({
+  activeView: "today",
+  spaceScope: { kind: "all" },
+  sidebarCollapsed: false,
+  theme: "light",
+  setActiveView: (activeView) => set({ activeView }),
+  setSpaceScope: (spaceScope) => set({ spaceScope }),
+  toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
+  setTheme: (theme) => set({ theme }),
+  toggleTheme: () => set((state) => ({ theme: state.theme === "light" ? "dark" : "light" })),
+}));

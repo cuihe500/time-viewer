@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+data/
+web/node_modules
+web/dist
+web/dev-dist
+server/bin
+server/tmp
+server/internal/webui/dist/*
+!server/internal/webui/dist/.gitkeep
+*.md
+!docs/openapi.yaml

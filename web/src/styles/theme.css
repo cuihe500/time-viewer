@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+/*
+ * time-viewer 设计系统：温暖轻盈的生活效率风
+ * 暖米白浅底 + 暖暗夜模式 + 6 种低饱和柔色语义色标
+ */
+:root {
+  /* 基础画布与文本 */
+  --tv-bg: #faf8f5;
+  --tv-surface: #ffffff;
+  --tv-surface-subtle: #f4efe8;
+  --tv-surface-hover: #efe8de;
+  --tv-border: #e8e0d5;
+  --tv-text: #2c2926;
+  --tv-text-muted: #766e66;
+  --tv-text-subtle: #9c938a;
+
+  /* 品牌主色（温暖陶土/琥珀） */
+  --tv-primary: #c97b4b;
+  --tv-primary-soft: #f7e8dc;
+  --tv-primary-fg: #ffffff;
+
+  /* 六大事项类型低饱和语义柔色 */
+  --tv-type-task-bg: #fdf1e3;
+  --tv-type-task-fg: #a66224;
+  --tv-type-task-dot: #e29b55;
+
+  --tv-type-event-bg: #e7f4ee;
+  --tv-type-event-fg: #2f6f58;
+  --tv-type-event-dot: #6cb095;
+
+  --tv-type-followup-bg: #f0ecfa;
+  --tv-type-followup-fg: #5d4a96;
+  --tv-type-followup-dot: #9b88cf;
+
+  --tv-type-memo-bg: #f9f2e4;
+  --tv-type-memo-fg: #876832;
+  --tv-type-memo-dot: #d6b472;
+
+  --tv-type-recurring-bg: #e8f2f9;
+  --tv-type-recurring-fg: #346689;
+  --tv-type-recurring-dot: #6fa6cc;
+
+  --tv-type-milestone-bg: #fcebe9;
+  --tv-type-milestone-fg: #a54339;
+  --tv-type-milestone-dot: #df7b70;
+
+  /* 圆角与微弥散阴影 */
+  --tv-radius-card: 16px;
+  --tv-radius-control: 12px;
+  --tv-shadow-card: 0 2px 12px rgba(44, 41, 38, 0.04), 0 1px 2px rgba(44, 41, 38, 0.03);
+  --tv-shadow-float: 0 10px 30px rgba(44, 41, 38, 0.08);
+}
+
+.dark {
+  --tv-bg: #1c1917;
+  --tv-surface: #25211e;
+  --tv-surface-subtle: #2e2925;
+  --tv-surface-hover: #38322d;
+  --tv-border: #3a342f;
+  --tv-text: #f4efea;
+  --tv-text-muted: #b5aba1;
+  --tv-text-subtle: #877d73;
+
+  --tv-primary: #dc9264;
+  --tv-primary-soft: #3d2c22;
+  --tv-primary-fg: #1c1917;
+
+  --tv-type-task-bg: #3a2d20;
+  --tv-type-task-fg: #f1ba82;
+  --tv-type-task-dot: #e5a360;
+
+  --tv-type-event-bg: #1f332c;
+  --tv-type-event-fg: #94d2b8;
+  --tv-type-event-dot: #74ba9d;
+
+  --tv-type-followup-bg: #2e2840;
+  --tv-type-followup-fg: #c4b5eb;
+  --tv-type-followup-dot: #a896dc;
+
+  --tv-type-memo-bg: #362f21;
+  --tv-type-memo-fg: #e4cb96;
+  --tv-type-memo-dot: #d6b676;
+
+  --tv-type-recurring-bg: #20313d;
+  --tv-type-recurring-fg: #9cc8e6;
+  --tv-type-recurring-dot: #78b1d6;
+
+  --tv-type-milestone-bg: #3d2523;
+  --tv-type-milestone-fg: #f2a49b;
+  --tv-type-milestone-dot: #e38378;
+
+  --tv-shadow-card: 0 2px 14px rgba(0, 0, 0, 0.25);
+  --tv-shadow-float: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--tv-bg);
+    color: var(--tv-text);
+    font-family:
+      "Inter",
+      "PingFang SC",
+      "Hiragino Sans GB",
+      "Microsoft YaHei",
+      system-ui,
+      -apple-system,
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+}
+
+.tv-card {
+  background-color: var(--tv-surface);
+  border: 1px solid var(--tv-border);
+  border-radius: var(--tv-radius-card);
+  box-shadow: var(--tv-shadow-card);
+}

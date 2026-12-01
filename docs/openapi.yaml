@@ -1,0 +1,86 @@
+openapi: 3.1.0
+info:
+  title: time-viewer API
+  version: 0.1.0
+  description: >
+    time-viewer 前后端强类型 HTTP API 契约（单一事实来源）。
+    所有新增或变更接口均需先更新本文件，再同步生成前端 TypeScript 类型。
+servers:
+  - url: /api/v1
+    description: 默认同源 API 前缀
+
+tags:
+  - name: System
+    description: 服务健康检查与元信息
+
+paths:
+  /health:
+    get:
+      tags:
+        - System
+      operationId: getHealth
+      summary: 服务健康检查
+      description: 返回应用运行状态、版本号与外部 PostgreSQL 连接状态。
+      responses:
+        '200':
+          description: 服务健康
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: 依赖数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - version
+        - database
+        - timestamp
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - degraded
+        version:
+          type: string
+          examples:
+            - "0.1.0-dev"
+        database:
+          type: string
+          enum:
+            - connected
+            - not_configured
+            - error
+        timestamp:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: 机器可读错误码（大写蛇形）
+          examples:
+            - INVALID_REQUEST
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - INTERNAL_ERROR
+        message:
+          type: string
+          description: 面向用户的可读错误提示

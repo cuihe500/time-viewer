@@ -1,0 +1,208 @@
+import {
+  Mic,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Sparkles,
+  Sun,
+} from "lucide-react";
+import { useEffect } from "react";
+import { useHealthQuery } from "@/api/health";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { type SpaceScope, useAppStore } from "@/stores/appStore";
+import { VIEW_REGISTRY, getViewDefinition } from "@/views/registry";
+
+const SPACE_SCOPES: ReadonlyArray<{ label: string; scope: SpaceScope }> = [
+  { label: "全部", scope: { kind: "all" } },
+  { label: "个人", scope: { kind: "personal" } },
+  { label: "共同项目", scope: { kind: "shared" } },
+];
+
+export function AppShell() {
+  const activeView = useAppStore((state) => state.activeView);
+  const spaceScope = useAppStore((state) => state.spaceScope);
+  const sidebarCollapsed = useAppStore((state) => state.sidebarCollapsed);
+  const theme = useAppStore((state) => state.theme);
+  const setActiveView = useAppStore((state) => state.setActiveView);
+  const setSpaceScope = useAppStore((state) => state.setSpaceScope);
+  const toggleSidebar = useAppStore((state) => state.toggleSidebar);
+  const toggleTheme = useAppStore((state) => state.toggleTheme);
+
+  const health = useHealthQuery();
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+  }, [theme]);
+
+  const currentView = getViewDefinition(activeView);
+  const ActiveViewComponent = currentView.component;
+
+  const healthLabel = health.isLoading
+    ? "连接中..."
+    : health.isError
+      ? "后端离线"
+      : health.data?.database === "connected"
+        ? `在线 · PG 已连接`
+        : `在线 · 开发模式`;
+
+  const healthDotColor = health.isError
+    ? "bg-rose-400"
+    : health.data?.database === "connected"
+      ? "bg-emerald-500"
+      : "bg-amber-400";
+
+  return (
+    <div className="flex h-full flex-col bg-[var(--tv-bg)] text-[var(--tv-text)]">
+      {/* 顶栏：品牌 + 空间视角收敛 + AI 快捷捕获条 + 状态/主题 */}
+      <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--tv-border)] bg-[var(--tv-surface)]/90 px-3 backdrop-blur-md md:px-5">
+        <div className="flex items-center gap-2.5">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden md:inline-flex"
+            onClick={toggleSidebar}
+            aria-label={sidebarCollapsed ? "展开导航栏" : "收起导航栏"}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </Button>
+
+          <div className="flex items-center gap-2">
+            <img src="/icon.svg" alt="time-viewer" className="h-7 w-7 rounded-lg" />
+            <span className="text-sm font-semibold tracking-tight">time-viewer</span>
+          </div>
+
+          {/* 空间视角胶囊 */}
+          <div className="ml-2 hidden items-center rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)] p-0.5 sm:flex">
+            {SPACE_SCOPES.map(({ label, scope }) => {
+              const active = spaceScope.kind === scope.kind;
+              return (
+                <button
+                  key={scope.kind}
+                  type="button"
+                  onClick={() => setSpaceScope(scope)}
+                  className={cn(
+                    "cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                    active
+                      ? "bg-[var(--tv-surface)] text-[var(--tv-text)] shadow-xs"
+                      : "text-[var(--tv-text-muted)] hover:text-[var(--tv-text)]",
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* AI 快捷捕获入口占位（Phase 1 接入语音/文本/识图拆解） */}
+        <button
+          type="button"
+          className="hidden max-w-sm flex-1 items-center justify-between rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)] px-4 py-1.5 text-left text-xs text-[var(--tv-text-muted)] transition-colors hover:border-[var(--tv-primary)] lg:flex"
+          title="AI 多模态快捷捕获（即将上线）"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--tv-primary)]" />
+            说一段话、粘贴聊天记录或传截图...
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--tv-text-subtle)]">
+            <Mic className="h-3.5 w-3.5" />
+            <kbd className="rounded bg-[var(--tv-surface-subtle)] px-1.5 py-0.5 font-sans">⌘K</kbd>
+          </span>
+        </button>
+
+        <div className="flex items-center gap-2">
+          <div
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)] px-2.5 py-1 text-xs text-[var(--tv-text-muted)]"
+            title={health.data ? `version: ${health.data.version}` : "健康检查状态"}
+          >
+            <span className={cn("h-2 w-2 rounded-full", healthDotColor)} />
+            <span className="hidden sm:inline">{healthLabel}</span>
+          </div>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={toggleTheme}
+            aria-label={theme === "light" ? "切换至暖暗夜模式" : "切换至暖米白模式"}
+          >
+            {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+          </Button>
+        </div>
+      </header>
+
+      {/* 主体：桌面端可折叠左栏 + 单焦点主画布 */}
+      <div className="flex min-h-0 flex-1">
+        <aside
+          className={cn(
+            "hidden shrink-0 flex-col border-r border-[var(--tv-border)] bg-[var(--tv-surface)]/70 p-2.5 transition-[width] duration-200 md:flex",
+            sidebarCollapsed ? "w-16" : "w-52",
+          )}
+        >
+          <nav className="flex flex-col gap-1" aria-label="视图切换">
+            {VIEW_REGISTRY.map((view) => {
+              const Icon = view.icon;
+              const isActive = view.id === activeView;
+              return (
+                <button
+                  key={view.id}
+                  type="button"
+                  onClick={() => setActiveView(view.id)}
+                  className={cn(
+                    "flex cursor-pointer items-center gap-3 rounded-[var(--tv-radius-control)] px-3 py-2 text-sm font-medium transition-colors",
+                    isActive
+                      ? "bg-[var(--tv-primary-soft)] text-[var(--tv-primary)]"
+                      : "text-[var(--tv-text-muted)] hover:bg-[var(--tv-surface-subtle)] hover:text-[var(--tv-text)]",
+                    sidebarCollapsed && "justify-center px-0",
+                  )}
+                  title={sidebarCollapsed ? view.label : undefined}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {!sidebarCollapsed && <span className="truncate">{view.label}</span>}
+                </button>
+              );
+            })}
+          </nav>
+
+          {!sidebarCollapsed && (
+            <div className="mt-auto rounded-xl border border-dashed border-[var(--tv-border)] bg-[var(--tv-bg)] p-3 text-xs leading-relaxed text-[var(--tv-text-muted)]">
+              <p className="font-medium text-[var(--tv-text)]">骨架已就绪</p>
+              <p className="mt-1">当前为单焦点主画布与 6 大视图契约底座，后续按垂直切片逐步点亮功能。</p>
+            </div>
+          )}
+        </aside>
+
+        {/* 单焦点主画布 */}
+        <main className="min-w-0 flex-1 overflow-y-auto px-4 py-5 pb-20 md:px-8 md:py-7 md:pb-8">
+          <ActiveViewComponent />
+        </main>
+      </div>
+
+      {/* 移动端底部精简 4 Tab 导航 */}
+      <nav
+        className="fixed inset-x-0 bottom-0 z-20 flex h-15 items-center justify-around border-t border-[var(--tv-border)] bg-[var(--tv-surface)]/95 px-2 backdrop-blur-md md:hidden"
+        aria-label="移动端视图切换"
+      >
+        {(["today", "gantt", "list", "people"] as const).map((viewId) => {
+          const view = getViewDefinition(viewId);
+          const Icon = view.icon;
+          const isActive = activeView === viewId;
+          return (
+            <button
+              key={view.id}
+              type="button"
+              onClick={() => setActiveView(view.id)}
+              className={cn(
+                "flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[11px] font-medium transition-colors",
+                isActive ? "text-[var(--tv-primary)]" : "text-[var(--tv-text-muted)]",
+              )}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{view.shortLabel}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}
