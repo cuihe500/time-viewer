@@ -37,7 +37,7 @@
 ```text
 time-viewer/
 ├── CLAUDE.md                 # 本章程（唯一开发约束入口）
-├── docs/                     # PRD、架构设计、OpenAPI 契约
+├── docs/                     # PRD、架构设计、OpenAPI 契约与功能 Micro-Spec（specs/）
 ├── web/                      # React + Vite + TypeScript 前端
 │   └── src/
 │       ├── api/              # 基于 OpenAPI 生成的强类型客户端
@@ -53,7 +53,7 @@ time-viewer/
 │       ├── auth/             # 登录鉴权、Session/JWT、邀请机制
 │       ├── project/          # 个人空间与共同项目权限管理
 │       ├── item/             # 统一事项 CRUD、子任务、依赖、人物聚合、备注
-│       ├── ai/               # 可插拔 STT/LLM Provider、Prompt 资产、拆解管道
+│       ├── ai/               # 可插拔 STT/LLM Provider、prompts/ 资产、evals/ 黄金样本评测、拆解管道
 │       ├── reminder/         # 提醒定时扫描器与多通道 Notifier 适配层
 │       └── realtime/         # SSE 实时事件总线
 └── deploy/                   # Dockerfile 与单容器 docker-compose.yml
@@ -80,16 +80,27 @@ time-viewer/
 
 ---
 
-## 5. 契约优先与 AI-Friendly 工作流
+## 5. 研发工作流：轻量 SDD、垂直切片与 AI 评测（铁律）
 
-1. **数据库变更流程**：
+本项目采用 **「轻量可执行 SDD + 分层精准 TDD + AI 黄金样本评测（EDD）+ 垂直切片」** 的混合约束工作流，拒绝重型官僚文档，也禁止无契约、无验证的盲写代码。
+
+1. **垂直切片开发节奏**：
+   - 严禁水平分层一次性写完所有后端接口或所有前端页面；每个功能必须按**垂直切片**端到端推进：`Micro-Spec 确认 → SQL/OpenAPI 契约 → 核心逻辑 TDD → 前端实现 → 自动化门禁与交互验收`。
+2. **编码前轻量 Micro-Spec（可执行 SDD）**：
+   - 启动任何新功能切片编码前，必须先输出一份精简的 **Micro-Spec**（复杂模块沉淀至 `docs/specs/<feature>.md`，小切片在编码前与用户对齐），明确：
+     1. 数据表（`goose` SQL）与 API（`docs/openapi.yaml`）契约变更；
+     2. 状态流转与关键边界条件（Edge Cases，如删父任务策略、模糊时间拖入甘特图后的字段变化）；
+     3. 核心逻辑的测试用例清单与验收标准。
+   - **禁止重复文档**：凡是 `sqlc` Schema 与 `docs/openapi.yaml` 已强类型表达的字段定义，严禁在 Markdown 中重复抄写维护。
+3. **数据库契约流程**：
    - 新增/修改表结构 → 编写新的 `goose` 迁移文件（禁止修改已发布的历史迁移文件）→ 编写 `sqlc` SQL 查询 → 运行 `sqlc generate` → 使用生成的强类型方法。
    - 禁止手工修改 `sqlc` 自动生成的文件。
-2. **API 契约流程**：
-   - 新增/变更接口 → 先更新 `docs/openapi.yaml` → 同步更新前端强类型定义与 API 客户端 → 实现后端 Handler 与前端调用。
+4. **API 契约流程**：
+   - 新增/变更接口 → 先更新 `docs/openapi.yaml` → 同步生成前端强类型定义与 API 客户端 → 实现后端 Handler 与前端调用。
    - 统一 REST 风格与 JSON 错误响应格式：`{ "code": "ERROR_CODE", "message": "可读提示" }`。
-3. **Prompt 资产化**：
-   - AI 拆解与意图的 System Prompt、JSON Schema 统一存放在 `server/internal/ai/prompts/` 目录中，与业务编排代码解耦，方便版本追踪与样例回归测试。
+5. **Prompt 资产化与黄金样本评测（EDD）**：
+   - AI 拆解与意图的 System Prompt、JSON Schema 统一存放在 `server/internal/ai/prompts/`，与业务编排代码解耦。
+   - 真实日常口语/聊天记录的**黄金评测集（Golden Dataset）**统一沉淀于 `server/internal/ai/evals/`（随用户收集持续扩充）；每次调整 Prompt、输出 Schema 或切换底层模型，均需运行回归评测，重点度量：JSON Schema 合规率、模糊时间保留准确率（不强行编造截止时间）、空间隔离路由准确率（不将隐私项误归入共同项目）。
 
 ---
 
@@ -111,16 +122,28 @@ time-viewer/
 ### 7.1 Go 后端规范
 - 遵循标准 Go 习惯用法，提交前必须通过 `gofmt` 与 `go vet ./...`。
 - 显式处理所有错误，使用 `fmt.Errorf("context: %w", err)` 保留错误链；禁止静默吞错。
-- 核心逻辑必须编写单元测试：权限隔离校验、AI Structured Output 校验与兜底、甘特图依赖环检测（DAG）、提醒幂等扫描与 Notifier 投递。
 
 ### 7.2 TypeScript / React 前端规范
 - 开启 TypeScript `strict: true`，严禁使用 `any`（必要时使用 `unknown` + 类型守卫）。
 - 保持组件精简、职责单一，单个组件文件原则上不超过 300 行；复杂交互（如甘特图坐标计算、拖拽调度）拆分为纯函数工具层并附带单元测试。
 - 拖拽改期、打勾完成等高频操作优先使用 TanStack Query 乐观更新，保证操作丝滑零卡顿。
 
-### 7.3 版本控制与交付检查
+### 7.3 分层测试策略（精准 TDD，拒绝盲目 Mock）
+测试投入严格按风险与确定性分层，避免 AI 生成“自圆其说”或紧耦合 DOM 细节的脆弱测试：
+
+| 层次 / 模块 | 约束模式 | 执行要求 |
+| :--- | :--- | :--- |
+| **空间隔离与权限边界** | **严格 TDD（真实 PG 集成测试）** | 必须先写权限矩阵用例（私密空间越权读写、非成员访问共同项目、AI 输出非法 `project_id` 拦截），**禁止仅靠 Mock 绕过真实 SQL 校验** |
+| **甘特图引擎、时间换算与 DAG 依赖** | **严格 TDD（纯函数表驱动单测）** | 日期↔像素坐标映射、跨月/跨时区边界、拖拽缩放、依赖环检测与级联顺延必须先写表驱动测试再实现 |
+| **提醒调度、Notifier 与安全加解密** | **严格 TDD** | 覆盖 `FOR UPDATE SKIP LOCKED` 幂等防重、失败退避重试、各通道 Payload 组装、AES-GCM 加解密与脱敏 |
+| **AI Schema 校验与兜底逻辑** | **严格 TDD** | 覆盖脏 JSON、缺必填字段、非法枚举、越权项目 ID 降级回个人空间的防御性逻辑 |
+| **常规 CRUD 接口** | **契约 + 主链路冒烟集成测试** | 依赖 `sqlc` + OpenAPI 强类型兜底，每个核心资源覆盖主链路 HTTP 集成测试即可，不过度测试 |
+| **AI 拆解语义质量** | **EDD（黄金样本回归评测）** | 不写脆弱的字符串断言单测，通过 `server/internal/ai/evals/` 黄金样本集做量化回归（样本就位后启用） |
+| **React UI 样式与交互手感** | **快速原型 + 视觉/实测验收** | 不对布局样式、Tailwind 类名和抽屉动效强制写组件单测；依靠 TS `strict`、主题 Token 与实际浏览器验收 |
+
+### 7.4 版本控制与交付门禁
 - 严禁提交 `.env`、密钥、本地数据库文件或用户上传测试附件。
-- 提交前必须确认：
-  - 后端：`go test ./...` 通过
-  - 前端：类型检查与生产构建（`tsc --noEmit && npm run build`）通过
+- 每次垂直切片交付与提交前，必须全部通过以下自动化门禁：
+  - 后端：`go vet ./... && go test ./...` 通过
+  - 前端：`tsc --noEmit && npm run build` 通过（配置前端单测后同步执行纯函数单元测试）
 - Commit 信息遵循 Conventional Commits：`feat:`、`fix:`、`docs:`、`refactor:`、`test:`、`chore:`。
