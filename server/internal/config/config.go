@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -15,13 +16,16 @@ const (
 
 // Config holds application runtime configuration loaded from environment variables.
 type Config struct {
-	Env         string
-	Port        int
-	DatabaseURL string
-	AppSecret   string
-	StorageDir  string
-	Timezone    string
-	Version     string
+	Env               string
+	Port              int
+	DatabaseURL       string
+	AppSecret         string
+	StorageDir        string
+	Timezone          string
+	Version           string
+	AllowOpenRegister bool
+	SessionTTL        time.Duration
+	CookieSecure      bool
 }
 
 // Load reads configuration from environment variables and validates required fields.
@@ -52,18 +56,41 @@ func LoadFromLookup(lookup func(string) (string, bool), version string) (Config,
 		return Config{}, fmt.Errorf("invalid APP_PORT %q: must be an integer between 1 and 65535", portStr)
 	}
 
+	allowOpenRegister, err := parseBoolEnv(get("ALLOW_OPEN_REGISTER", "false"), "ALLOW_OPEN_REGISTER")
+	if err != nil {
+		return Config{}, err
+	}
+
+	sessionHoursStr := get("SESSION_TTL_HOURS", "720")
+	sessionHours, err := strconv.Atoi(sessionHoursStr)
+	if err != nil || sessionHours < 1 || sessionHours > 8760 {
+		return Config{}, fmt.Errorf("invalid SESSION_TTL_HOURS %q: must be an integer between 1 and 8760", sessionHoursStr)
+	}
+
+	defaultCookieSecure := "false"
+	if env == EnvProduction {
+		defaultCookieSecure = "true"
+	}
+	cookieSecure, err := parseBoolEnv(get("COOKIE_SECURE", defaultCookieSecure), "COOKIE_SECURE")
+	if err != nil {
+		return Config{}, err
+	}
+
 	if version == "" {
 		version = "0.1.0-dev"
 	}
 
 	cfg := Config{
-		Env:         env,
-		Port:        port,
-		DatabaseURL: get("DATABASE_URL", ""),
-		AppSecret:   get("APP_SECRET", ""),
-		StorageDir:  get("STORAGE_DIR", "./data/uploads"),
-		Timezone:    get("TZ", "Asia/Shanghai"),
-		Version:     version,
+		Env:               env,
+		Port:              port,
+		DatabaseURL:       get("DATABASE_URL", ""),
+		AppSecret:         get("APP_SECRET", ""),
+		StorageDir:        get("STORAGE_DIR", "./data/uploads"),
+		Timezone:          get("TZ", "Asia/Shanghai"),
+		Version:           version,
+		AllowOpenRegister: allowOpenRegister,
+		SessionTTL:        time.Duration(sessionHours) * time.Hour,
+		CookieSecure:      cookieSecure,
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -71,6 +98,14 @@ func LoadFromLookup(lookup func(string) (string, bool), version string) (Config,
 	}
 
 	return cfg, nil
+}
+
+func parseBoolEnv(raw, name string) (bool, error) {
+	v, err := strconv.ParseBool(strings.ToLower(raw))
+	if err != nil {
+		return false, fmt.Errorf("invalid %s %q: must be a boolean", name, raw)
+	}
+	return v, nil
 }
 
 // Validate checks environment-specific invariants.

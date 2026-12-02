@@ -10,15 +10,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cuihe500/time-viewer/server/internal/auth"
 	"github.com/cuihe500/time-viewer/server/internal/config"
 	"github.com/cuihe500/time-viewer/server/internal/db"
 	"github.com/cuihe500/time-viewer/server/internal/httpx"
+	"github.com/cuihe500/time-viewer/server/internal/project"
 	"github.com/cuihe500/time-viewer/server/internal/webui"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Version is injected at build time via -ldflags "-X main.Version=...".
-var Version = "0.1.0-dev"
+var Version = "0.2.0-dev"
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -57,14 +59,26 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		logger.Warn("DATABASE_URL is not set; starting in development mode without PostgreSQL")
 	}
 
-	var pinger httpx.DBPinger
+	var (
+		pinger     httpx.DBPinger
+		authSvc    *auth.Service
+		projectSvc *project.Service
+	)
 	if pool != nil {
 		pinger = pool
+		authSvc = auth.NewService(pool, auth.Options{
+			AllowOpenRegister: cfg.AllowOpenRegister,
+			SessionTTL:        cfg.SessionTTL,
+			CookieSecure:      cfg.CookieSecure,
+		})
+		projectSvc = project.NewService(pool)
 	}
 
 	router := httpx.NewRouter(httpx.RouterDeps{
 		Version:    cfg.Version,
 		DB:         pinger,
+		Auth:       authSvc,
+		Project:    projectSvc,
 		WebHandler: webui.Handler(),
 	})
 

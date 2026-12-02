@@ -4,7 +4,7 @@ export type ViewId = "today" | "gantt" | "calendar" | "kanban" | "list" | "peopl
 
 export type SpaceScope =
   | { kind: "all" }
-  | { kind: "personal" }
+  | { kind: "personal"; projectId?: string }
   | { kind: "shared"; projectId?: string };
 
 export type ThemeMode = "light" | "dark";
@@ -21,7 +21,10 @@ export interface AppState {
   toggleTheme: () => void;
 }
 
-export function formatSpaceScopeLabel(scope: SpaceScope): string {
+export function formatSpaceScopeLabel(scope: SpaceScope, projectName?: string): string {
+  if (projectName && scope.kind !== "all" && scope.projectId) {
+    return projectName;
+  }
   switch (scope.kind) {
     case "all":
       return "全部视角";

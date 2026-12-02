@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import { useProjectsQuery } from "@/api/projects";
 import { formatSpaceScopeLabel, useAppStore } from "@/stores/appStore";
 
 interface ViewPlaceholderProps {
@@ -26,6 +27,11 @@ export function ViewPlaceholder({
   highlights,
 }: ViewPlaceholderProps) {
   const spaceScope = useAppStore((state) => state.spaceScope);
+  const projectsQuery = useProjectsQuery(true);
+  const selectedProjectName =
+    spaceScope.kind !== "all" && spaceScope.projectId
+      ? projectsQuery.data?.find((p) => p.id === spaceScope.projectId)?.name
+      : undefined;
 
   return (
     <section className="mx-auto flex w-full max-w-4xl flex-col gap-5">
@@ -42,7 +48,7 @@ export function ViewPlaceholder({
                   {phase}
                 </span>
                 <span className="rounded-full bg-[var(--tv-primary-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--tv-primary)]">
-                  {formatSpaceScopeLabel(spaceScope)}
+                  {formatSpaceScopeLabel(spaceScope, selectedProjectName)}
                 </span>
               </div>
               <p className="mt-1.5 text-sm leading-relaxed text-[var(--tv-text-muted)]">{subtitle}</p>

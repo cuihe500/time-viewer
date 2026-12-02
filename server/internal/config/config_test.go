@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func mapLookup(values map[string]string) func(string) (string, bool) {
 	return func(key string) (string, bool) {
@@ -32,6 +35,15 @@ func TestLoadFromLookup(t *testing.T) {
 				if cfg.StorageDir != "./data/uploads" {
 					t.Errorf("StorageDir = %q, want ./data/uploads", cfg.StorageDir)
 				}
+				if cfg.AllowOpenRegister {
+					t.Errorf("AllowOpenRegister = true, want false")
+				}
+				if cfg.SessionTTL != 720*time.Hour {
+					t.Errorf("SessionTTL = %v, want 720h", cfg.SessionTTL)
+				}
+				if cfg.CookieSecure {
+					t.Errorf("CookieSecure = true, want false in development")
+				}
 			},
 		},
 		{
@@ -54,11 +66,13 @@ func TestLoadFromLookup(t *testing.T) {
 		{
 			name: "valid production config",
 			env: map[string]string{
-				"APP_ENV":      "production",
-				"APP_PORT":     "9090",
-				"DATABASE_URL": "postgres://user:pass@localhost:5432/timeviewer",
-				"APP_SECRET":   "0123456789abcdef0123456789abcdef",
-				"STORAGE_DIR":  "/data/uploads",
+				"APP_ENV":             "production",
+				"APP_PORT":            "9090",
+				"DATABASE_URL":        "postgres://user:pass@localhost:5432/timeviewer",
+				"APP_SECRET":          "0123456789abcdef0123456789abcdef",
+				"STORAGE_DIR":         "/data/uploads",
+				"ALLOW_OPEN_REGISTER": "true",
+				"SESSION_TTL_HOURS":   "168",
 			},
 			check: func(t *testing.T, cfg Config) {
 				if cfg.Port != 9090 {
@@ -66,6 +80,15 @@ func TestLoadFromLookup(t *testing.T) {
 				}
 				if cfg.StorageDir != "/data/uploads" {
 					t.Errorf("StorageDir = %q, want /data/uploads", cfg.StorageDir)
+				}
+				if !cfg.AllowOpenRegister {
+					t.Errorf("AllowOpenRegister = false, want true")
+				}
+				if cfg.SessionTTL != 168*time.Hour {
+					t.Errorf("SessionTTL = %v, want 168h", cfg.SessionTTL)
+				}
+				if !cfg.CookieSecure {
+					t.Errorf("CookieSecure = false, want true by default in production")
 				}
 			},
 		},
@@ -80,6 +103,13 @@ func TestLoadFromLookup(t *testing.T) {
 			name: "invalid env rejected",
 			env: map[string]string{
 				"APP_ENV": "staging",
+			},
+			wantErr: true,
+		},
+		{
+			name: "invalid session ttl rejected",
+			env: map[string]string{
+				"SESSION_TTL_HOURS": "0",
 			},
 			wantErr: true,
 		},

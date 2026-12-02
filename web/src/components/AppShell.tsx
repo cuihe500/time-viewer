@@ -6,8 +6,14 @@ import {
   Sparkles,
   Sun,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useState } from "react";
+import type { User } from "@/api/auth";
 import { useHealthQuery } from "@/api/health";
+import { type Project, useProjectsQuery } from "@/api/projects";
+import { ProjectDetailModal } from "@/components/ProjectDetailModal";
+import { CreateProjectModal, JoinProjectModal } from "@/components/ProjectModals";
+import { SidebarProjects } from "@/components/SidebarProjects";
+import { UserMenuModal } from "@/components/UserMenuModal";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { type SpaceScope, useAppStore } from "@/stores/appStore";
@@ -19,7 +25,7 @@ const SPACE_SCOPES: ReadonlyArray<{ label: string; scope: SpaceScope }> = [
   { label: "共同项目", scope: { kind: "shared" } },
 ];
 
-export function AppShell() {
+export function AppShell({ user }: { user: User }) {
   const activeView = useAppStore((state) => state.activeView);
   const spaceScope = useAppStore((state) => state.spaceScope);
   const sidebarCollapsed = useAppStore((state) => state.sidebarCollapsed);
@@ -30,10 +36,19 @@ export function AppShell() {
   const toggleTheme = useAppStore((state) => state.toggleTheme);
 
   const health = useHealthQuery();
+  const projectsQuery = useProjectsQuery(true);
+  const projects = projectsQuery.data ?? [];
 
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-  }, [theme]);
+  const [createModalShared, setCreateModalShared] = useState<boolean | null>(null);
+  const [joinModalOpen, setJoinModalOpen] = useState(false);
+  const [detailProjectId, setDetailProjectId] = useState<string | null>(null);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+
+  const detailProject = projects.find((p) => p.id === detailProjectId) ?? null;
+  const activeProject =
+    spaceScope.kind !== "all" && spaceScope.projectId
+      ? projects.find((p) => p.id === spaceScope.projectId) ?? null
+      : null;
 
   const currentView = getViewDefinition(activeView);
   const ActiveViewComponent = currentView.component;
@@ -43,8 +58,8 @@ export function AppShell() {
     : health.isError
       ? "后端离线"
       : health.data?.database === "connected"
-        ? `在线 · PG 已连接`
-        : `在线 · 开发模式`;
+        ? "在线 · PG 已连接"
+        : "在线 · 开发模式";
 
   const healthDotColor = health.isError
     ? "bg-rose-400"
@@ -52,11 +67,18 @@ export function AppShell() {
       ? "bg-emerald-500"
       : "bg-amber-400";
 
+  const handleSelectProject = (project: Project) => {
+    setSpaceScope({
+      kind: project.is_shared ? "shared" : "personal",
+      projectId: project.id,
+    });
+  };
+
   return (
     <div className="flex h-full flex-col bg-[var(--tv-bg)] text-[var(--tv-text)]">
-      {/* 顶栏：品牌 + 空间视角收敛 + AI 快捷捕获条 + 状态/主题 */}
+      {/* 顶栏：品牌 + 空间视角收敛 + AI 快捷捕获条 + 状态/用户 */}
       <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--tv-border)] bg-[var(--tv-surface)]/90 px-3 backdrop-blur-md md:px-5">
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           <Button
             variant="ghost"
             size="icon"
@@ -67,7 +89,7 @@ export function AppShell() {
             {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
           </Button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <img src="/icon.svg" alt="time-viewer" className="h-7 w-7 rounded-lg" />
             <span className="text-sm font-semibold tracking-tight">time-viewer</span>
           </div>
@@ -75,7 +97,7 @@ export function AppShell() {
           {/* 空间视角胶囊 */}
           <div className="ml-2 hidden items-center rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)] p-0.5 sm:flex">
             {SPACE_SCOPES.map(({ label, scope }) => {
-              const active = spaceScope.kind === scope.kind;
+              const active = spaceScope.kind === scope.kind && (spaceScope.kind === "all" || !spaceScope.projectId);
               return (
                 <button
                   key={scope.kind}
@@ -93,13 +115,25 @@ export function AppShell() {
               );
             })}
           </div>
+
+          {activeProject && (
+            <button
+              type="button"
+              onClick={() => setDetailProjectId(activeProject.id)}
+              className="hidden max-w-44 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--tv-border)] bg-[var(--tv-primary-soft)]/70 px-3 py-1 text-xs font-medium text-[var(--tv-primary)] transition-opacity hover:opacity-90 lg:inline-flex"
+              title="点击查看项目设置与成员"
+            >
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: activeProject.color }} />
+              <span className="truncate">{activeProject.name}</span>
+            </button>
+          )}
         </div>
 
-        {/* AI 快捷捕获入口占位（Phase 1 接入语音/文本/识图拆解） */}
+        {/* AI 快捷捕获入口占位（Slice 3 接入语音/文本/识图拆解） */}
         <button
           type="button"
-          className="hidden max-w-sm flex-1 items-center justify-between rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)] px-4 py-1.5 text-left text-xs text-[var(--tv-text-muted)] transition-colors hover:border-[var(--tv-primary)] lg:flex"
-          title="AI 多模态快捷捕获（即将上线）"
+          className="hidden max-w-sm flex-1 items-center justify-between rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)] px-4 py-1.5 text-left text-xs text-[var(--tv-text-muted)] transition-colors hover:border-[var(--tv-primary)] xl:flex"
+          title="AI 多模态快捷捕获（Slice 3 上线）"
         >
           <span className="inline-flex items-center gap-2">
             <Sparkles className="h-3.5 w-3.5 text-[var(--tv-primary)]" />
@@ -111,7 +145,7 @@ export function AppShell() {
           </span>
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <div
             className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)] px-2.5 py-1 text-xs text-[var(--tv-text-muted)]"
             title={health.data ? `version: ${health.data.version}` : "健康检查状态"}
@@ -128,6 +162,21 @@ export function AppShell() {
           >
             {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
           </Button>
+
+          <button
+            type="button"
+            onClick={() => setUserMenuOpen(true)}
+            className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)] py-1 pr-3 pl-1 text-xs font-medium text-[var(--tv-text)] transition-colors hover:border-[var(--tv-primary)]"
+            aria-label="打开账号与邀请管理"
+          >
+            <span
+              className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold text-white"
+              style={{ backgroundColor: user.avatar_color }}
+            >
+              {user.display_name.slice(0, 1).toUpperCase()}
+            </span>
+            <span className="hidden max-w-20 truncate sm:inline">{user.display_name}</span>
+          </button>
         </div>
       </header>
 
@@ -136,7 +185,7 @@ export function AppShell() {
         <aside
           className={cn(
             "hidden shrink-0 flex-col border-r border-[var(--tv-border)] bg-[var(--tv-surface)]/70 p-2.5 transition-[width] duration-200 md:flex",
-            sidebarCollapsed ? "w-16" : "w-52",
+            sidebarCollapsed ? "w-16" : "w-56",
           )}
         >
           <nav className="flex flex-col gap-1" aria-label="视图切换">
@@ -165,10 +214,14 @@ export function AppShell() {
           </nav>
 
           {!sidebarCollapsed && (
-            <div className="mt-auto rounded-xl border border-dashed border-[var(--tv-border)] bg-[var(--tv-bg)] p-3 text-xs leading-relaxed text-[var(--tv-text-muted)]">
-              <p className="font-medium text-[var(--tv-text)]">骨架已就绪</p>
-              <p className="mt-1">当前为单焦点主画布与 6 大视图契约底座，后续按垂直切片逐步点亮功能。</p>
-            </div>
+            <SidebarProjects
+              projects={projects}
+              spaceScope={spaceScope}
+              onSelectProject={handleSelectProject}
+              onOpenCreate={(shared) => setCreateModalShared(shared)}
+              onOpenJoin={() => setJoinModalOpen(true)}
+              onOpenDetail={(project) => setDetailProjectId(project.id)}
+            />
           )}
         </aside>
 
@@ -203,6 +256,38 @@ export function AppShell() {
           );
         })}
       </nav>
+
+      {createModalShared !== null && (
+        <CreateProjectModal
+          defaultShared={createModalShared}
+          onClose={() => setCreateModalShared(null)}
+          onCreated={handleSelectProject}
+        />
+      )}
+
+      {joinModalOpen && (
+        <JoinProjectModal
+          onClose={() => setJoinModalOpen(false)}
+          onJoined={handleSelectProject}
+        />
+      )}
+
+      {detailProject && (
+        <ProjectDetailModal
+          project={detailProject}
+          currentUserId={user.id}
+          onClose={() => setDetailProjectId(null)}
+          onDeletedOrLeft={() => {
+            if (spaceScope.kind !== "all" && spaceScope.projectId === detailProject.id) {
+              setSpaceScope({ kind: "all" });
+            }
+          }}
+        />
+      )}
+
+      {userMenuOpen && (
+        <UserMenuModal user={user} onClose={() => setUserMenuOpen(false)} />
+      )}
     </div>
   );
 }

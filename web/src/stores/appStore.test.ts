@@ -15,6 +15,9 @@ describe("appStore", () => {
     store.setSpaceScope({ kind: "shared" });
     expect(formatSpaceScopeLabel(useAppStore.getState().spaceScope)).toBe("共同项目");
 
+    store.setSpaceScope({ kind: "shared", projectId: "proj-1" });
+    expect(formatSpaceScopeLabel(useAppStore.getState().spaceScope, "杭州周末旅行")).toBe("杭州周末旅行");
+
     store.setSpaceScope({ kind: "all" });
     expect(formatSpaceScopeLabel(useAppStore.getState().spaceScope)).toBe("全部视角");
   });

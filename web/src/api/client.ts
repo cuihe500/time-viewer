@@ -24,6 +24,7 @@ function isErrorResponse(value: unknown): value is ErrorResponse {
 
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1${path}`, {
+    credentials: "same-origin",
     ...init,
     headers: {
       Accept: "application/json",
@@ -45,6 +46,10 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
       // Fallback to generic HTTP status error
     }
     throw new ApiError(response.status, code, message);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return (await response.json()) as T;

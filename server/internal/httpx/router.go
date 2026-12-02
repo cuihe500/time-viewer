@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/cuihe500/time-viewer/server/internal/auth"
+	"github.com/cuihe500/time-viewer/server/internal/project"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
@@ -18,6 +20,8 @@ type DBPinger interface {
 type RouterDeps struct {
 	Version    string
 	DB         DBPinger
+	Auth       *auth.Service
+	Project    *project.Service
 	WebHandler http.Handler
 }
 
@@ -38,8 +42,42 @@ func NewRouter(deps RouterDeps) http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(60 * time.Second))
 
+	authHandler := auth.NewHandler(deps.Auth)
+	projectHandler := project.NewHandler(deps.Project)
+
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Get("/health", handleHealth(deps))
+
+		// Public auth endpoints
+		api.Route("/auth", func(ar chi.Router) {
+			ar.Get("/status", authHandler.HandleStatus)
+			ar.Post("/register", authHandler.HandleRegister)
+			ar.Post("/login", authHandler.HandleLogin)
+			ar.Post("/logout", authHandler.HandleLogout)
+
+			// Authenticated auth endpoints
+			ar.Group(func(authed chi.Router) {
+				authed.Use(auth.RequireAuth(deps.Auth))
+				authed.Get("/me", authHandler.HandleMe)
+				authed.Get("/invites", authHandler.HandleListInvites)
+				authed.Post("/invites", authHandler.HandleCreateInvite)
+			})
+		})
+
+		// Authenticated project / space endpoints
+		api.Group(func(authed chi.Router) {
+			authed.Use(auth.RequireAuth(deps.Auth))
+			authed.Route("/projects", func(pr chi.Router) {
+				pr.Get("/", projectHandler.HandleList)
+				pr.Post("/", projectHandler.HandleCreate)
+				pr.Post("/join", projectHandler.HandleJoin)
+				pr.Get("/{projectId}", projectHandler.HandleGet)
+				pr.Patch("/{projectId}", projectHandler.HandleUpdate)
+				pr.Delete("/{projectId}", projectHandler.HandleDelete)
+				pr.Post("/{projectId}/invite-code/rotate", projectHandler.HandleRotateInviteCode)
+				pr.Delete("/{projectId}/members/{userId}", projectHandler.HandleRemoveMember)
+			})
+		})
 
 		api.NotFound(func(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusNotFound, "NOT_FOUND", "API endpoint not found")

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: time-viewer API
-  version: 0.1.0
+  version: 0.2.0
   description: >
     time-viewer 前后端强类型 HTTP API 契约（单一事实来源）。
     所有新增或变更接口均需先更新本文件，再同步生成前端 TypeScript 类型。
@@ -12,12 +12,15 @@ servers:
 tags:
   - name: System
     description: 服务健康检查与元信息
+  - name: Auth
+    description: 轻量账号鉴权、会话管理与管理员系统邀请码
+  - name: Projects
+    description: 个人空间与共同项目（含空间隔离与成员协作）
 
 paths:
   /health:
     get:
-      tags:
-        - System
+      tags: [System]
       operationId: getHealth
       summary: 服务健康检查
       description: 返回应用运行状态、版本号与外部 PostgreSQL 连接状态。
@@ -35,32 +38,464 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /auth/status:
+    get:
+      tags: [Auth]
+      operationId: getAuthStatus
+      summary: 查询系统初始化与注册策略状态
+      responses:
+        '200':
+          description: 初始化与注册开关状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthStatusResponse'
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: register
+      summary: 注册账号（首用户自动为管理员，后续受邀请码或开放注册控制）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: 注册成功并签发 HttpOnly 会话 Cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthUserResponse'
+        '400':
+          description: 参数不合法或邀请码无效/已过期
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 未开放公开注册且未提供邀请码
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 用户名已存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: 用户名密码登录
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: 登录成功并签发 HttpOnly 会话 Cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthUserResponse'
+        '400':
+          description: 请求参数缺失或格式错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 用户名或密码错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: 退出登录并吊销当前会话
+      responses:
+        '204':
+          description: 已退出并清除 Cookie
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      operationId: getMe
+      summary: 获取当前已登录用户信息
+      responses:
+        '200':
+          description: 当前用户信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthUserResponse'
+        '401':
+          description: 未登录或会话已失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/invites:
+    get:
+      tags: [Auth]
+      operationId: listSystemInvites
+      summary: 管理员查看系统注册邀请码列表
+      responses:
+        '200':
+          description: 邀请码列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemInviteListResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 仅管理员可访问
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [Auth]
+      operationId: createSystemInvite
+      summary: 管理员签发一次性系统注册邀请码
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSystemInviteRequest'
+      responses:
+        '201':
+          description: 邀请码已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemInvite'
+        '400':
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 仅管理员可操作
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /projects:
+    get:
+      tags: [Projects]
+      operationId: listProjects
+      summary: 列出当前用户所属的个人项目与共同项目
+      responses:
+        '200':
+          description: 项目列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectListResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [Projects]
+      operationId: createProject
+      summary: 创建个人项目或共同项目
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectRequest'
+      responses:
+        '201':
+          description: 项目创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /projects/join:
+    post:
+      tags: [Projects]
+      operationId: joinProject
+      summary: 凭邀请码加入共同项目（幂等）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinProjectRequest'
+      responses:
+        '200':
+          description: 加入成功或已是项目成员
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: 邀请码格式无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 邀请码不存在或已失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /projects/{projectId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Projects]
+      operationId: getProject
+      summary: 获取单个项目详情及成员列表
+      responses:
+        '200':
+          description: 项目详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 项目不存在或当前用户无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      tags: [Projects]
+      operationId: updateProject
+      summary: 更新项目名称、颜色或图标（仅 Owner）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectRequest'
+      responses:
+        '200':
+          description: 更新后的项目详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 仅项目 Owner 可编辑项目配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 项目不存在或当前用户无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Projects]
+      operationId: deleteProject
+      summary: 删除项目（仅 Owner，默认个人空间不可删除）
+      responses:
+        '204':
+          description: 项目已删除
+        '400':
+          description: 默认个人空间不可删除
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 仅项目 Owner 可删除项目
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 项目不存在或当前用户无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /projects/{projectId}/invite-code/rotate:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [Projects]
+      operationId: rotateProjectInviteCode
+      summary: 重置共同项目邀请码（仅 Owner，个人空间禁止）
+      responses:
+        '200':
+          description: 新邀请码已生成
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: 个人空间不支持邀请码
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 仅项目 Owner 可重置邀请码
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 项目不存在或当前用户无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /projects/{projectId}/members/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Projects]
+      operationId: removeProjectMember
+      summary: Owner 移除成员或 Editor 主动退出共同项目
+      responses:
+        '204':
+          description: 成员已移除或已退出
+        '400':
+          description: Owner 不可移除自己
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 仅项目 Owner 可移除其他成员
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 项目或成员不存在或无权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
   schemas:
     HealthResponse:
       type: object
       additionalProperties: false
-      required:
-        - status
-        - version
-        - database
-        - timestamp
+      required: [status, version, database, timestamp]
       properties:
         status:
           type: string
-          enum:
-            - ok
-            - degraded
+          enum: [ok, degraded]
         version:
           type: string
-          examples:
-            - "0.1.0-dev"
+          examples: ["0.2.0-dev"]
         database:
           type: string
-          enum:
-            - connected
-            - not_configured
-            - error
+          enum: [connected, not_configured, error]
         timestamp:
           type: string
           format: date-time
@@ -68,19 +503,253 @@ components:
     ErrorResponse:
       type: object
       additionalProperties: false
-      required:
-        - code
-        - message
+      required: [code, message]
       properties:
         code:
           type: string
           description: 机器可读错误码（大写蛇形）
-          examples:
-            - INVALID_REQUEST
-            - UNAUTHORIZED
-            - FORBIDDEN
-            - NOT_FOUND
-            - INTERNAL_ERROR
+          examples: [INVALID_REQUEST, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, INTERNAL_ERROR]
         message:
           type: string
           description: 面向用户的可读错误提示
+
+    UserRole:
+      type: string
+      enum: [admin, member]
+
+    ProjectRole:
+      type: string
+      enum: [owner, editor]
+
+    AuthStatusResponse:
+      type: object
+      additionalProperties: false
+      required: [initialized, open_register]
+      properties:
+        initialized:
+          type: boolean
+        open_register:
+          type: boolean
+
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, username, display_name, avatar_color, role, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        avatar_color:
+          type: string
+        role:
+          $ref: '#/components/schemas/UserRole'
+        created_at:
+          type: string
+          format: date-time
+
+    AuthUserResponse:
+      type: object
+      additionalProperties: false
+      required: [user]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [username, display_name, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 40
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        invite_code:
+          type: string
+          maxLength: 64
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+
+    CreateSystemInviteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          maxLength: 80
+        expires_in_hours:
+          type: integer
+          minimum: 1
+          maximum: 720
+          default: 168
+
+    SystemInvite:
+      type: object
+      additionalProperties: false
+      required: [id, code, note, created_by, expires_at, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        note:
+          type: string
+        created_by:
+          type: string
+          format: uuid
+        used_by:
+          type: [string, 'null']
+          format: uuid
+        used_by_username:
+          type: [string, 'null']
+        used_by_display_name:
+          type: [string, 'null']
+        expires_at:
+          type: string
+          format: date-time
+        used_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    SystemInviteListResponse:
+      type: object
+      additionalProperties: false
+      required: [invites]
+      properties:
+        invites:
+          type: array
+          items:
+            $ref: '#/components/schemas/SystemInvite'
+
+    ProjectMember:
+      type: object
+      additionalProperties: false
+      required: [user_id, username, display_name, avatar_color, role, joined_at]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        avatar_color:
+          type: string
+        role:
+          $ref: '#/components/schemas/ProjectRole'
+        joined_at:
+          type: string
+          format: date-time
+
+    Project:
+      type: object
+      additionalProperties: false
+      required: [id, name, color, icon, is_shared, is_default, owner_id, my_role, members, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        color:
+          type: string
+        icon:
+          type: string
+        is_shared:
+          type: boolean
+        is_default:
+          type: boolean
+        owner_id:
+          type: string
+          format: uuid
+        invite_code:
+          type: [string, 'null']
+        my_role:
+          $ref: '#/components/schemas/ProjectRole'
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectMember'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ProjectListResponse:
+      type: object
+      additionalProperties: false
+      required: [projects]
+      properties:
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+
+    CreateProjectRequest:
+      type: object
+      additionalProperties: false
+      required: [name, is_shared]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        color:
+          type: string
+          maxLength: 20
+        icon:
+          type: string
+          maxLength: 32
+        is_shared:
+          type: boolean
+
+    UpdateProjectRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        color:
+          type: string
+          maxLength: 20
+        icon:
+          type: string
+          maxLength: 32
+
+    JoinProjectRequest:
+      type: object
+      additionalProperties: false
+      required: [invite_code]
+      properties:
+        invite_code:
+          type: string
+          minLength: 4
+          maxLength: 64

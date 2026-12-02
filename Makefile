@@ -20,7 +20,7 @@ api-gen:
 	cd web && npm run api:gen
 
 sqlc-gen:
-	cd server/internal/db && sqlc generate
+	cd server/internal/db && (command -v sqlc >/dev/null 2>&1 && sqlc generate || go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.29.0 generate)
 
 build-web:
 	cd web && npm run build
