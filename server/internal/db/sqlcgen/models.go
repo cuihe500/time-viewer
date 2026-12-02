@@ -10,6 +10,43 @@ import (
 	"github.com/google/uuid"
 )
 
+type Item struct {
+	ID             uuid.UUID  `json:"id"`
+	ProjectID      uuid.UUID  `json:"project_id"`
+	ParentID       *uuid.UUID `json:"parent_id"`
+	CaptureID      *uuid.UUID `json:"capture_id"`
+	CreatorID      uuid.UUID  `json:"creator_id"`
+	AssigneeID     *uuid.UUID `json:"assignee_id"`
+	Type           string     `json:"type"`
+	Status         string     `json:"status"`
+	Priority       int16      `json:"priority"`
+	Title          string     `json:"title"`
+	Description    string     `json:"description"`
+	TimePrecision  string     `json:"time_precision"`
+	FuzzyTimeLabel string     `json:"fuzzy_time_label"`
+	StartAt        *time.Time `json:"start_at"`
+	DueAt          *time.Time `json:"due_at"`
+	CompletedAt    *time.Time `json:"completed_at"`
+	Progress       int16      `json:"progress"`
+	IsStarred      bool       `json:"is_starred"`
+	WaitingFor     string     `json:"waiting_for"`
+	Rrule          string     `json:"rrule"`
+	Tags           []byte     `json:"tags"`
+	AiMeta         []byte     `json:"ai_meta"`
+	SortOrder      float64    `json:"sort_order"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+type ItemComment struct {
+	ID        uuid.UUID `json:"id"`
+	ItemID    uuid.UUID `json:"item_id"`
+	AuthorID  uuid.UUID `json:"author_id"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type Project struct {
 	ID         uuid.UUID `json:"id"`
 	Name       string    `json:"name"`

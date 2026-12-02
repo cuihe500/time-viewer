@@ -14,11 +14,15 @@ export interface AppState {
   spaceScope: SpaceScope;
   sidebarCollapsed: boolean;
   theme: ThemeMode;
+  selectedItemId: string | null;
+  quickCreateOpen: boolean;
   setActiveView: (view: ViewId) => void;
   setSpaceScope: (scope: SpaceScope) => void;
   toggleSidebar: () => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
+  setSelectedItemId: (itemId: string | null) => void;
+  setQuickCreateOpen: (open: boolean) => void;
 }
 
 export function formatSpaceScopeLabel(scope: SpaceScope, projectName?: string): string {
@@ -40,9 +44,13 @@ export const useAppStore = create<AppState>((set) => ({
   spaceScope: { kind: "all" },
   sidebarCollapsed: false,
   theme: "light",
+  selectedItemId: null,
+  quickCreateOpen: false,
   setActiveView: (activeView) => set({ activeView }),
   setSpaceScope: (spaceScope) => set({ spaceScope }),
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
   setTheme: (theme) => set({ theme }),
   toggleTheme: () => set((state) => ({ theme: state.theme === "light" ? "dark" : "light" })),
+  setSelectedItemId: (selectedItemId) => set({ selectedItemId }),
+  setQuickCreateOpen: (quickCreateOpen) => set({ quickCreateOpen }),
 }));

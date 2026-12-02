@@ -14,6 +14,8 @@ const buttonVariants = cva(
         ghost: "text-[var(--tv-text-muted)] hover:bg-[var(--tv-surface-subtle)] hover:text-[var(--tv-text)]",
         outline:
           "border border-[var(--tv-border)] bg-[var(--tv-surface)] text-[var(--tv-text)] hover:bg-[var(--tv-surface-subtle)]",
+        danger:
+          "bg-rose-600 text-white hover:bg-rose-700 dark:bg-rose-700 dark:hover:bg-rose-600",
       },
       size: {
         sm: "h-8 px-3 text-xs",

@@ -222,6 +222,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 多条件筛选当前用户可见的统一事项列表 */
+        get: operations["listItems"];
+        put?: never;
+        /** 创建事项或子任务 */
+        post: operations["createItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 原子批量更新或删除事项（最多 100 条） */
+        post: operations["batchItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        /** 获取单个事项完整详情（含子任务清单与备注） */
+        get: operations["getItem"];
+        put?: never;
+        post?: never;
+        /** 删除事项（含级联子任务与备注） */
+        delete: operations["deleteItem"];
+        options?: never;
+        head?: never;
+        /** 部分更新事项字段（支持显式 null 清空可空字段） */
+        patch: operations["updateItem"];
+        trace?: never;
+    };
+    "/items/{itemId}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 为事项添加轻量备注 */
+        post: operations["createItemComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/{itemId}/comments/{commentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+                commentId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除备注（仅备注作者或项目 Owner） */
+        delete: operations["deleteItemComment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -352,10 +447,182 @@ export interface components {
         JoinProjectRequest: {
             invite_code: string;
         };
+        /** @enum {string} */
+        ItemType: "task" | "event" | "followup" | "memo" | "recurring" | "milestone";
+        /** @enum {string} */
+        ItemStatus: "unscheduled" | "todo" | "in_progress" | "waiting" | "done" | "cancelled";
+        /** @enum {string} */
+        TimePrecision: "exact" | "date_only" | "fuzzy" | "none";
+        ItemProjectSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            color: string;
+            is_shared: boolean;
+        };
+        ItemUserSummary: {
+            /** Format: uuid */
+            user_id: string;
+            username: string;
+            display_name: string;
+            avatar_color: string;
+        };
+        ItemAIMeta: {
+            location?: string;
+            /** Format: date-time */
+            suggested_start_at?: string | null;
+            /** Format: date-time */
+            suggested_due_at?: string | null;
+            source_snippet?: string;
+            external_links?: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        Item: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            parent_id: string | null;
+            /** Format: uuid */
+            capture_id: string | null;
+            /** Format: uuid */
+            creator_id: string;
+            /** Format: uuid */
+            assignee_id: string | null;
+            type: components["schemas"]["ItemType"];
+            status: components["schemas"]["ItemStatus"];
+            priority: number;
+            title: string;
+            description: string;
+            time_precision: components["schemas"]["TimePrecision"];
+            fuzzy_time_label: string;
+            /** Format: date-time */
+            start_at: string | null;
+            /** Format: date-time */
+            due_at: string | null;
+            /** Format: date-time */
+            completed_at: string | null;
+            progress: number;
+            is_starred: boolean;
+            waiting_for: string;
+            rrule: string;
+            tags: string[];
+            ai_meta: components["schemas"]["ItemAIMeta"];
+            sort_order: number;
+            project: components["schemas"]["ItemProjectSummary"];
+            creator: components["schemas"]["ItemUserSummary"];
+            assignee: components["schemas"]["ItemUserSummary"] | null;
+            subtask_total: number;
+            subtask_done: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ItemComment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            item_id: string;
+            author: components["schemas"]["ItemUserSummary"];
+            content: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ItemDetail: components["schemas"]["Item"] & {
+            subtasks: components["schemas"]["Item"][];
+            comments: components["schemas"]["ItemComment"][];
+        };
+        ItemListResponse: {
+            items: components["schemas"]["Item"][];
+        };
+        CreateItemRequest: {
+            /** Format: uuid */
+            project_id?: string | null;
+            /** Format: uuid */
+            parent_id?: string | null;
+            /** Format: uuid */
+            assignee_id?: string | null;
+            type?: components["schemas"]["ItemType"];
+            status?: components["schemas"]["ItemStatus"];
+            priority?: number;
+            title: string;
+            description?: string;
+            time_precision?: components["schemas"]["TimePrecision"];
+            fuzzy_time_label?: string;
+            /** Format: date-time */
+            start_at?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+            progress?: number;
+            is_starred?: boolean;
+            waiting_for?: string;
+            rrule?: string;
+            tags?: string[];
+            ai_meta?: components["schemas"]["ItemAIMeta"];
+            sort_order?: number;
+        };
+        UpdateItemRequest: {
+            /** Format: uuid */
+            project_id?: string;
+            /** Format: uuid */
+            assignee_id?: string | null;
+            type?: components["schemas"]["ItemType"];
+            status?: components["schemas"]["ItemStatus"];
+            priority?: number;
+            title?: string;
+            description?: string;
+            time_precision?: components["schemas"]["TimePrecision"];
+            fuzzy_time_label?: string;
+            /** Format: date-time */
+            start_at?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+            progress?: number;
+            is_starred?: boolean;
+            waiting_for?: string;
+            rrule?: string;
+            tags?: string[];
+            ai_meta?: components["schemas"]["ItemAIMeta"];
+            sort_order?: number;
+        };
+        BatchItemsPatch: {
+            /** Format: uuid */
+            project_id?: string;
+            /** Format: uuid */
+            assignee_id?: string | null;
+            status?: components["schemas"]["ItemStatus"];
+            priority?: number;
+            time_precision?: components["schemas"]["TimePrecision"];
+            fuzzy_time_label?: string;
+            /** Format: date-time */
+            start_at?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+            is_starred?: boolean;
+        };
+        BatchItemsRequest: {
+            item_ids: string[];
+            /** @enum {string} */
+            action: "update" | "delete";
+            patch?: components["schemas"]["BatchItemsPatch"];
+        };
+        BatchItemsResponse: {
+            affected_count: number;
+            items: components["schemas"]["Item"][];
+        };
+        CreateItemCommentRequest: {
+            content: string;
+        };
     };
     responses: never;
     parameters: {
         ProjectId: string;
+        ItemId: string;
     };
     requestBodies: never;
     headers: never;
@@ -1026,6 +1293,396 @@ export interface operations {
                 };
             };
             /** @description 项目或成员不存在或无权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listItems: {
+        parameters: {
+            query?: {
+                scope?: "all" | "personal" | "shared";
+                project_id?: string;
+                /** @description 逗号分隔的事项类型列表（task,event,followup,memo,recurring,milestone） */
+                type?: string;
+                /** @description 逗号分隔的状态列表（unscheduled,todo,in_progress,waiting,done,cancelled） */
+                status?: string;
+                priority?: number;
+                /** @description 成员 UUID，或特殊值 me / unassigned */
+                assignee_id?: string;
+                time_precision?: components["schemas"]["TimePrecision"];
+                starred?: boolean;
+                tag?: string;
+                /** @description 标题、描述、等待对象或模糊时间标签关键字 */
+                q?: string;
+                include_subtasks?: boolean;
+                sort_by?: "due_at" | "start_at" | "priority" | "updated_at" | "created_at";
+                sort_order?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 事项列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemListResponse"];
+                };
+            };
+            /** @description 查询参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateItemRequest"];
+            };
+        };
+        responses: {
+            /** @description 事项创建成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            /** @description 参数非法或负责人/父任务校验失败 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 目标项目或父任务不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    batchItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchItemsRequest"];
+            };
+        };
+        responses: {
+            /** @description 批量操作结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchItemsResponse"];
+                };
+            };
+            /** @description 参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 包含不存在或无权限的事项或目标项目 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 事项详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemDetail"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 事项不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 事项已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 事项不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateItemRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的事项 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            /** @description 参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 事项或目标项目不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createItemComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateItemCommentRequest"];
+            };
+        };
+        responses: {
+            /** @description 备注已创建 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemComment"];
+                };
+            };
+            /** @description 备注内容非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 事项不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteItemComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+                commentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 备注已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 仅备注作者或项目所有者可删除该备注 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 事项或备注不存在或无访问权限 */
             404: {
                 headers: {
                     [name: string]: unknown;

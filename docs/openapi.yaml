@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: time-viewer API
-  version: 0.2.0
+  version: 0.3.0
   description: >
     time-viewer 前后端强类型 HTTP API 契约（单一事实来源）。
     所有新增或变更接口均需先更新本文件，再同步生成前端 TypeScript 类型。
@@ -16,6 +16,8 @@ tags:
     description: 轻量账号鉴权、会话管理与管理员系统邀请码
   - name: Projects
     description: 个人空间与共同项目（含空间隔离与成员协作）
+  - name: Items
+    description: 统一事项 CRUD、子任务、批量整理与备注互动
 
 paths:
   /health:
@@ -471,10 +473,336 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /items:
+    get:
+      tags: [Items]
+      operationId: listItems
+      summary: 多条件筛选当前用户可见的统一事项列表
+      parameters:
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [all, personal, shared]
+            default: all
+        - name: project_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: type
+          in: query
+          description: 逗号分隔的事项类型列表（task,event,followup,memo,recurring,milestone）
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: 逗号分隔的状态列表（unscheduled,todo,in_progress,waiting,done,cancelled）
+          schema:
+            type: string
+        - name: priority
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 3
+        - name: assignee_id
+          in: query
+          description: 成员 UUID，或特殊值 me / unassigned
+          schema:
+            type: string
+        - name: time_precision
+          in: query
+          schema:
+            $ref: '#/components/schemas/TimePrecision'
+        - name: starred
+          in: query
+          schema:
+            type: boolean
+        - name: tag
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          description: 标题、描述、等待对象或模糊时间标签关键字
+          schema:
+            type: string
+        - name: include_subtasks
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [due_at, start_at, priority, updated_at, created_at]
+            default: updated_at
+        - name: sort_order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        '200':
+          description: 事项列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemListResponse'
+        '400':
+          description: 查询参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [Items]
+      operationId: createItem
+      summary: 创建事项或子任务
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateItemRequest'
+      responses:
+        '201':
+          description: 事项创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '400':
+          description: 参数非法或负责人/父任务校验失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 目标项目或父任务不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /items/batch:
+    post:
+      tags: [Items]
+      operationId: batchItems
+      summary: 原子批量更新或删除事项（最多 100 条）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchItemsRequest'
+      responses:
+        '200':
+          description: 批量操作结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchItemsResponse'
+        '400':
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 包含不存在或无权限的事项或目标项目
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /items/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    get:
+      tags: [Items]
+      operationId: getItem
+      summary: 获取单个事项完整详情（含子任务清单与备注）
+      responses:
+        '200':
+          description: 事项详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemDetail'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 事项不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      tags: [Items]
+      operationId: updateItem
+      summary: 部分更新事项字段（支持显式 null 清空可空字段）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateItemRequest'
+      responses:
+        '200':
+          description: 更新后的事项
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '400':
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 事项或目标项目不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Items]
+      operationId: deleteItem
+      summary: 删除事项（含级联子任务与备注）
+      responses:
+        '204':
+          description: 事项已删除
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 事项不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /items/{itemId}/comments:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    post:
+      tags: [Items]
+      operationId: createItemComment
+      summary: 为事项添加轻量备注
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateItemCommentRequest'
+      responses:
+        '201':
+          description: 备注已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemComment'
+        '400':
+          description: 备注内容非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 事项不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /items/{itemId}/comments/{commentId}:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+      - name: commentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Items]
+      operationId: deleteItemComment
+      summary: 删除备注（仅备注作者或项目 Owner）
+      responses:
+        '204':
+          description: 备注已删除
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 仅备注作者或项目所有者可删除该备注
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 事项或备注不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   parameters:
     ProjectId:
       name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ItemId:
+      name: itemId
       in: path
       required: true
       schema:
@@ -753,3 +1081,421 @@ components:
           type: string
           minLength: 4
           maxLength: 64
+
+    ItemType:
+      type: string
+      enum: [task, event, followup, memo, recurring, milestone]
+
+    ItemStatus:
+      type: string
+      enum: [unscheduled, todo, in_progress, waiting, done, cancelled]
+
+    TimePrecision:
+      type: string
+      enum: [exact, date_only, fuzzy, none]
+
+    ItemProjectSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, color, is_shared]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        color:
+          type: string
+        is_shared:
+          type: boolean
+
+    ItemUserSummary:
+      type: object
+      additionalProperties: false
+      required: [user_id, username, display_name, avatar_color]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        avatar_color:
+          type: string
+
+    ItemAIMeta:
+      type: object
+      additionalProperties: true
+      properties:
+        location:
+          type: string
+        suggested_start_at:
+          type: [string, 'null']
+          format: date-time
+        suggested_due_at:
+          type: [string, 'null']
+          format: date-time
+        source_snippet:
+          type: string
+        external_links:
+          type: array
+          items:
+            type: string
+
+    Item:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - project_id
+        - parent_id
+        - capture_id
+        - creator_id
+        - assignee_id
+        - type
+        - status
+        - priority
+        - title
+        - description
+        - time_precision
+        - fuzzy_time_label
+        - start_at
+        - due_at
+        - completed_at
+        - progress
+        - is_starred
+        - waiting_for
+        - rrule
+        - tags
+        - ai_meta
+        - sort_order
+        - project
+        - creator
+        - assignee
+        - subtask_total
+        - subtask_done
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        parent_id:
+          type: [string, 'null']
+          format: uuid
+        capture_id:
+          type: [string, 'null']
+          format: uuid
+        creator_id:
+          type: string
+          format: uuid
+        assignee_id:
+          type: [string, 'null']
+          format: uuid
+        type:
+          $ref: '#/components/schemas/ItemType'
+        status:
+          $ref: '#/components/schemas/ItemStatus'
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 3
+        title:
+          type: string
+        description:
+          type: string
+        time_precision:
+          $ref: '#/components/schemas/TimePrecision'
+        fuzzy_time_label:
+          type: string
+        start_at:
+          type: [string, 'null']
+          format: date-time
+        due_at:
+          type: [string, 'null']
+          format: date-time
+        completed_at:
+          type: [string, 'null']
+          format: date-time
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+        is_starred:
+          type: boolean
+        waiting_for:
+          type: string
+        rrule:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        ai_meta:
+          $ref: '#/components/schemas/ItemAIMeta'
+        sort_order:
+          type: number
+        project:
+          $ref: '#/components/schemas/ItemProjectSummary'
+        creator:
+          $ref: '#/components/schemas/ItemUserSummary'
+        assignee:
+          oneOf:
+            - $ref: '#/components/schemas/ItemUserSummary'
+            - type: 'null'
+        subtask_total:
+          type: integer
+          minimum: 0
+        subtask_done:
+          type: integer
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ItemComment:
+      type: object
+      additionalProperties: false
+      required: [id, item_id, author, content, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        item_id:
+          type: string
+          format: uuid
+        author:
+          $ref: '#/components/schemas/ItemUserSummary'
+        content:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ItemDetail:
+      allOf:
+        - $ref: '#/components/schemas/Item'
+        - type: object
+          required: [subtasks, comments]
+          properties:
+            subtasks:
+              type: array
+              items:
+                $ref: '#/components/schemas/Item'
+            comments:
+              type: array
+              items:
+                $ref: '#/components/schemas/ItemComment'
+
+    ItemListResponse:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Item'
+
+    CreateItemRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        project_id:
+          type: [string, 'null']
+          format: uuid
+        parent_id:
+          type: [string, 'null']
+          format: uuid
+        assignee_id:
+          type: [string, 'null']
+          format: uuid
+        type:
+          $ref: '#/components/schemas/ItemType'
+        status:
+          $ref: '#/components/schemas/ItemStatus'
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 3
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 10000
+        time_precision:
+          $ref: '#/components/schemas/TimePrecision'
+        fuzzy_time_label:
+          type: string
+          maxLength: 80
+        start_at:
+          type: [string, 'null']
+          format: date-time
+        due_at:
+          type: [string, 'null']
+          format: date-time
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+        is_starred:
+          type: boolean
+        waiting_for:
+          type: string
+          maxLength: 80
+        rrule:
+          type: string
+          maxLength: 200
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 32
+        ai_meta:
+          $ref: '#/components/schemas/ItemAIMeta'
+        sort_order:
+          type: number
+
+    UpdateItemRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        assignee_id:
+          type: [string, 'null']
+          format: uuid
+        type:
+          $ref: '#/components/schemas/ItemType'
+        status:
+          $ref: '#/components/schemas/ItemStatus'
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 3
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 10000
+        time_precision:
+          $ref: '#/components/schemas/TimePrecision'
+        fuzzy_time_label:
+          type: string
+          maxLength: 80
+        start_at:
+          type: [string, 'null']
+          format: date-time
+        due_at:
+          type: [string, 'null']
+          format: date-time
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+        is_starred:
+          type: boolean
+        waiting_for:
+          type: string
+          maxLength: 80
+        rrule:
+          type: string
+          maxLength: 200
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 32
+        ai_meta:
+          $ref: '#/components/schemas/ItemAIMeta'
+        sort_order:
+          type: number
+
+    BatchItemsPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        assignee_id:
+          type: [string, 'null']
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ItemStatus'
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 3
+        time_precision:
+          $ref: '#/components/schemas/TimePrecision'
+        fuzzy_time_label:
+          type: string
+          maxLength: 80
+        start_at:
+          type: [string, 'null']
+          format: date-time
+        due_at:
+          type: [string, 'null']
+          format: date-time
+        is_starred:
+          type: boolean
+
+    BatchItemsRequest:
+      type: object
+      additionalProperties: false
+      required: [item_ids, action]
+      properties:
+        item_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+        action:
+          type: string
+          enum: [update, delete]
+        patch:
+          $ref: '#/components/schemas/BatchItemsPatch'
+
+    BatchItemsResponse:
+      type: object
+      additionalProperties: false
+      required: [affected_count, items]
+      properties:
+        affected_count:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Item'
+
+    CreateItemCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 2000

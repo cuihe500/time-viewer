@@ -16,6 +16,7 @@ import (
 	"github.com/cuihe500/time-viewer/server/internal/auth"
 	"github.com/cuihe500/time-viewer/server/internal/db"
 	"github.com/cuihe500/time-viewer/server/internal/httpx"
+	"github.com/cuihe500/time-viewer/server/internal/item"
 	"github.com/cuihe500/time-viewer/server/internal/project"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -72,12 +73,14 @@ func setupIsolatedTestServer(t *testing.T) (*httptest.Server, *pgxpool.Pool) {
 		CookieSecure:      false,
 	})
 	projectSvc := project.NewService(pool)
+	itemSvc := item.NewService(pool)
 
 	router := httpx.NewRouter(httpx.RouterDeps{
 		Version: "test-s1",
 		DB:      pool,
 		Auth:    authSvc,
 		Project: projectSvc,
+		Item:    itemSvc,
 	})
 	ts := httptest.NewServer(router)
 

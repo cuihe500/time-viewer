@@ -14,13 +14,14 @@ import (
 	"github.com/cuihe500/time-viewer/server/internal/config"
 	"github.com/cuihe500/time-viewer/server/internal/db"
 	"github.com/cuihe500/time-viewer/server/internal/httpx"
+	"github.com/cuihe500/time-viewer/server/internal/item"
 	"github.com/cuihe500/time-viewer/server/internal/project"
 	"github.com/cuihe500/time-viewer/server/internal/webui"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Version is injected at build time via -ldflags "-X main.Version=...".
-var Version = "0.2.0-dev"
+var Version = "0.3.0-dev"
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -63,6 +64,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		pinger     httpx.DBPinger
 		authSvc    *auth.Service
 		projectSvc *project.Service
+		itemSvc    *item.Service
 	)
 	if pool != nil {
 		pinger = pool
@@ -72,6 +74,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			CookieSecure:      cfg.CookieSecure,
 		})
 		projectSvc = project.NewService(pool)
+		itemSvc = item.NewService(pool)
 	}
 
 	router := httpx.NewRouter(httpx.RouterDeps{
@@ -79,6 +82,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		DB:         pinger,
 		Auth:       authSvc,
 		Project:    projectSvc,
+		Item:       itemSvc,
 		WebHandler: webui.Handler(),
 	})
 

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cuihe500/time-viewer/server/internal/auth"
+	"github.com/cuihe500/time-viewer/server/internal/item"
 	"github.com/cuihe500/time-viewer/server/internal/project"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -22,6 +23,7 @@ type RouterDeps struct {
 	DB         DBPinger
 	Auth       *auth.Service
 	Project    *project.Service
+	Item       *item.Service
 	WebHandler http.Handler
 }
 
@@ -44,6 +46,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 	authHandler := auth.NewHandler(deps.Auth)
 	projectHandler := project.NewHandler(deps.Project)
+	itemHandler := item.NewHandler(deps.Item)
 
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Get("/health", handleHealth(deps))
@@ -64,7 +67,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			})
 		})
 
-		// Authenticated project / space endpoints
+		// Authenticated project & item endpoints
 		api.Group(func(authed chi.Router) {
 			authed.Use(auth.RequireAuth(deps.Auth))
 			authed.Route("/projects", func(pr chi.Router) {
@@ -76,6 +79,16 @@ func NewRouter(deps RouterDeps) http.Handler {
 				pr.Delete("/{projectId}", projectHandler.HandleDelete)
 				pr.Post("/{projectId}/invite-code/rotate", projectHandler.HandleRotateInviteCode)
 				pr.Delete("/{projectId}/members/{userId}", projectHandler.HandleRemoveMember)
+			})
+			authed.Route("/items", func(ir chi.Router) {
+				ir.Get("/", itemHandler.HandleList)
+				ir.Post("/", itemHandler.HandleCreate)
+				ir.Post("/batch", itemHandler.HandleBatch)
+				ir.Get("/{itemId}", itemHandler.HandleGet)
+				ir.Patch("/{itemId}", itemHandler.HandleUpdate)
+				ir.Delete("/{itemId}", itemHandler.HandleDelete)
+				ir.Post("/{itemId}/comments", itemHandler.HandleCreateComment)
+				ir.Delete("/{itemId}/comments/{commentId}", itemHandler.HandleDeleteComment)
 			})
 		})
 
