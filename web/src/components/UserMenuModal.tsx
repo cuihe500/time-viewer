@@ -1,4 +1,4 @@
-import { Check, Copy, KeyRound, LogOut, Plus, ShieldCheck, X } from "lucide-react";
+import { Check, Copy, Cpu, KeyRound, LogOut, Plus, ShieldCheck, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import {
   type User,
@@ -12,9 +12,11 @@ import { Button } from "@/components/ui/button";
 export function UserMenuModal({
   user,
   onClose,
+  onOpenAISettings,
 }: {
   user: User;
   onClose: () => void;
+  onOpenAISettings: () => void;
 }) {
   const isAdmin = user.role === "admin";
   const invitesQuery = useSystemInvitesQuery(isAdmin);
@@ -85,6 +87,22 @@ export function UserMenuModal({
           </div>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="关闭弹窗">
             <X className="h-4 w-4" />
+          </Button>
+        </div>
+
+        {/* 可插拔 AI Provider 设置入口 */}
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-bg)] p-3.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--tv-text)]">
+              <Cpu className="h-3.5 w-3.5 text-[var(--tv-primary)]" />
+              AI 模型与语音转写配置
+            </div>
+            <p className="mt-0.5 text-[11px] text-[var(--tv-text-muted)]">
+              独立配置 LLM 与 Whisper STT，密钥经 AES-GCM 加密保存
+            </p>
+          </div>
+          <Button type="button" variant="subtle" size="sm" onClick={onOpenAISettings}>
+            去配置
           </Button>
         </div>
 

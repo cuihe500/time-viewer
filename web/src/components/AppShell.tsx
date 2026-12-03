@@ -11,6 +11,8 @@ import { useEffect, useState } from "react";
 import type { User } from "@/api/auth";
 import { useHealthQuery } from "@/api/health";
 import { type Project, useProjectsQuery } from "@/api/projects";
+import { AICaptureModal } from "@/components/AICaptureModal";
+import { AIProviderSettingsModal } from "@/components/AIProviderSettingsModal";
 import { ItemDetailDrawer } from "@/components/ItemDetailDrawer";
 import { ProjectDetailModal } from "@/components/ProjectDetailModal";
 import { CreateProjectModal, JoinProjectModal } from "@/components/ProjectModals";
@@ -35,23 +37,27 @@ export function AppShell({ user }: { user: User }) {
   const theme = useAppStore((state) => state.theme);
   const selectedItemId = useAppStore((state) => state.selectedItemId);
   const quickCreateOpen = useAppStore((state) => state.quickCreateOpen);
+  const aiCaptureOpen = useAppStore((state) => state.aiCaptureOpen);
+  const aiSettingsOpen = useAppStore((state) => state.aiSettingsOpen);
   const setActiveView = useAppStore((state) => state.setActiveView);
   const setSpaceScope = useAppStore((state) => state.setSpaceScope);
   const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   const toggleTheme = useAppStore((state) => state.toggleTheme);
   const setSelectedItemId = useAppStore((state) => state.setSelectedItemId);
   const setQuickCreateOpen = useAppStore((state) => state.setQuickCreateOpen);
+  const setAICaptureOpen = useAppStore((state) => state.setAICaptureOpen);
+  const setAISettingsOpen = useAppStore((state) => state.setAISettingsOpen);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setQuickCreateOpen(true);
+        setAICaptureOpen(true);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [setQuickCreateOpen]);
+  }, [setAICaptureOpen]);
 
   const health = useHealthQuery();
   const projectsQuery = useProjectsQuery(true);
@@ -147,16 +153,16 @@ export function AppShell({ user }: { user: User }) {
           )}
         </div>
 
-        {/* 快捷捕获与新建入口（Slice 3 升级为 AI 多模态捕获） */}
+        {/* 全局 AI 多模态捕获入口 */}
         <button
           type="button"
-          onClick={() => setQuickCreateOpen(true)}
+          onClick={() => setAICaptureOpen(true)}
           className="hidden max-w-sm flex-1 cursor-pointer items-center justify-between rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)] px-4 py-1.5 text-left text-xs text-[var(--tv-text-muted)] transition-colors hover:border-[var(--tv-primary)] xl:flex"
-          title="快速新建事项（⌘K）；Slice 3 接入 AI 语音/识图拆解"
+          title="AI 语音/文本智能拆解（⌘K）"
         >
           <span className="inline-flex items-center gap-2">
             <Sparkles className="h-3.5 w-3.5 text-[var(--tv-primary)]" />
-            快速记一条事项（Slice 3 支持 AI 语音/聊天拆解）...
+            粘贴聊天或语音速记，AI 自动拆解预览...
           </span>
           <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--tv-text-subtle)]">
             <Mic className="h-3.5 w-3.5" />
@@ -168,12 +174,22 @@ export function AppShell({ user }: { user: User }) {
           <Button
             variant="primary"
             size="sm"
-            onClick={() => setQuickCreateOpen(true)}
+            onClick={() => setAICaptureOpen(true)}
             className="h-8 px-2.5 xl:hidden"
-            aria-label="新建事项"
+            aria-label="AI 速记拆解"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">AI 速记</span>
+          </Button>
+          <Button
+            variant="subtle"
+            size="icon"
+            onClick={() => setQuickCreateOpen(true)}
+            className="h-8 w-8"
+            aria-label="手动新建事项"
+            title="手动新建单条事项"
           >
             <Plus className="h-4 w-4" />
-            <span className="hidden sm:inline">新建</span>
           </Button>
           <div
             className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tv-border)] bg-[var(--tv-bg)] px-2.5 py-1 text-xs text-[var(--tv-text-muted)]"
@@ -315,7 +331,30 @@ export function AppShell({ user }: { user: User }) {
       )}
 
       {userMenuOpen && (
-        <UserMenuModal user={user} onClose={() => setUserMenuOpen(false)} />
+        <UserMenuModal
+          user={user}
+          onClose={() => setUserMenuOpen(false)}
+          onOpenAISettings={() => {
+            setUserMenuOpen(false);
+            setAISettingsOpen(true);
+          }}
+        />
+      )}
+
+      {aiCaptureOpen && (
+        <AICaptureModal
+          projects={projects}
+          onClose={() => setAICaptureOpen(false)}
+          onOpenSettings={() => setAISettingsOpen(true)}
+          onSwitchToManual={() => {
+            setAICaptureOpen(false);
+            setQuickCreateOpen(true);
+          }}
+        />
+      )}
+
+      {aiSettingsOpen && (
+        <AIProviderSettingsModal onClose={() => setAISettingsOpen(false)} />
       )}
 
       {quickCreateOpen && (

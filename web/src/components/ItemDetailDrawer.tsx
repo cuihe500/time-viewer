@@ -10,6 +10,7 @@ import type { Project } from "@/api/projects";
 import { ItemCheckButton, ItemStarButton, ItemTypeBadge } from "@/components/ItemBadges";
 import { ItemCommentsSection } from "@/components/ItemCommentsSection";
 import { ItemDetailFields } from "@/components/ItemDetailFields";
+import { ItemSourceCaptureSection } from "@/components/ItemSourceCaptureSection";
 import { ItemSubtasksSection } from "@/components/ItemSubtasksSection";
 import { Button } from "@/components/ui/button";
 
@@ -156,6 +157,11 @@ export function ItemDetailDrawer({
                   subtasks={item.subtasks}
                 />
               )}
+
+              <ItemSourceCaptureSection
+                captureId={item.capture_id}
+                sourceCapture={item.source_capture}
+              />
 
               <ItemCommentsSection
                 itemId={item.id}

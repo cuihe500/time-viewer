@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cuihe500/time-viewer/server/internal/ai"
 	"github.com/cuihe500/time-viewer/server/internal/auth"
 	"github.com/cuihe500/time-viewer/server/internal/config"
 	"github.com/cuihe500/time-viewer/server/internal/db"
@@ -65,6 +66,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		authSvc    *auth.Service
 		projectSvc *project.Service
 		itemSvc    *item.Service
+		aiSvc      *ai.Service
 	)
 	if pool != nil {
 		pinger = pool
@@ -75,6 +77,30 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		})
 		projectSvc = project.NewService(pool)
 		itemSvc = item.NewService(pool)
+
+		var defaultLLM, defaultSTT *ai.ResolvedProviderConfig
+		if cfg.DefaultLLM.BaseURL != "" && cfg.DefaultLLM.Model != "" {
+			defaultLLM = &ai.ResolvedProviderConfig{
+				BaseURL: cfg.DefaultLLM.BaseURL,
+				Model:   cfg.DefaultLLM.Model,
+				APIKey:  cfg.DefaultLLM.APIKey,
+			}
+		}
+		if cfg.DefaultSTT.BaseURL != "" && cfg.DefaultSTT.Model != "" {
+			defaultSTT = &ai.ResolvedProviderConfig{
+				BaseURL:  cfg.DefaultSTT.BaseURL,
+				Model:    cfg.DefaultSTT.Model,
+				APIKey:   cfg.DefaultSTT.APIKey,
+				Language: cfg.DefaultSTT.Language,
+			}
+		}
+		aiSvc = ai.NewService(pool, itemSvc, ai.Options{
+			AppSecret:       cfg.AppSecret,
+			StorageDir:      cfg.StorageDir,
+			DefaultTimezone: cfg.Timezone,
+			DefaultLLM:      defaultLLM,
+			DefaultSTT:      defaultSTT,
+		})
 	}
 
 	router := httpx.NewRouter(httpx.RouterDeps{
@@ -83,6 +109,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Auth:       authSvc,
 		Project:    projectSvc,
 		Item:       itemSvc,
+		AI:         aiSvc,
 		WebHandler: webui.Handler(),
 	})
 

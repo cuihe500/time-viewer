@@ -317,6 +317,188 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ai/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取当前用户的可插拔 AI Provider 配置（脱敏） */
+        get: operations["listAIProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai/providers/{capability}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                capability: components["parameters"]["AICapability"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** 创建或更新当前用户的指定 AI 能力（llm 或 stt）配置 */
+        put: operations["upsertAIProvider"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai/providers/{capability}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                capability: components["parameters"]["AICapability"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 测试当前已保存或临时传入的 AI Provider 连通性 */
+        post: operations["testAIProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取当前用户近期的 AI 捕获记录列表（仅本人可见） */
+        get: operations["listCaptures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 提交文本或聊天记录进行 AI 结构化拆解，返回待确认预览卡片 */
+        post: operations["createTextCapture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures/voice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 上传语音录音进行 STT 转写与 AI 结构化拆解，返回待确认预览卡片 */
+        post: operations["createVoiceCapture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures/{captureId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                captureId: components["parameters"]["CaptureId"];
+            };
+            cookie?: never;
+        };
+        /** 获取单条 AI 捕获详情（仅本人可见） */
+        get: operations["getCapture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures/{captureId}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                captureId: components["parameters"]["CaptureId"];
+            };
+            cookie?: never;
+        };
+        /** 获取原始语音附件流（仅本人可见） */
+        get: operations["getCaptureAudio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures/{captureId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                captureId: components["parameters"]["CaptureId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 确认预览条目并原子事务批量写入 items（含 1 级子任务与 capture_id 溯源） */
+        post: operations["confirmCapture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures/{captureId}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                captureId: components["parameters"]["CaptureId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 放弃当前拆解预览 */
+        post: operations["discardCapture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -536,6 +718,7 @@ export interface components {
         ItemDetail: components["schemas"]["Item"] & {
             subtasks: components["schemas"]["Item"][];
             comments: components["schemas"]["ItemComment"][];
+            source_capture?: components["schemas"]["SourceCapture"] | null;
         };
         ItemListResponse: {
             items: components["schemas"]["Item"][];
@@ -618,11 +801,159 @@ export interface components {
         CreateItemCommentRequest: {
             content: string;
         };
+        /** @enum {string} */
+        AICapability: "llm" | "stt";
+        /** @enum {string} */
+        AIProviderSource: "user" | "server_default" | "none";
+        AIProviderConfig: {
+            capability: components["schemas"]["AICapability"];
+            source: components["schemas"]["AIProviderSource"];
+            configured: boolean;
+            enabled: boolean;
+            provider_type: string;
+            base_url: string;
+            model: string;
+            has_api_key: boolean;
+            api_key_masked: string;
+            language: string;
+            /** Format: date-time */
+            updated_at?: string | null;
+        };
+        AIProviderListResponse: {
+            llm: components["schemas"]["AIProviderConfig"];
+            stt: components["schemas"]["AIProviderConfig"];
+        };
+        UpsertAIProviderRequest: {
+            /** @enum {string} */
+            provider_type: "openai_compatible" | "openai_whisper";
+            base_url: string;
+            model: string;
+            api_key?: string;
+            clear_api_key?: boolean;
+            language?: string;
+            enabled?: boolean;
+        };
+        TestAIProviderRequest: {
+            /** @enum {string} */
+            provider_type?: "openai_compatible" | "openai_whisper";
+            base_url?: string;
+            model?: string;
+            api_key?: string;
+            language?: string;
+        };
+        TestAIProviderResponse: {
+            ok: boolean;
+            capability: components["schemas"]["AICapability"];
+            latency_ms: number;
+            message: string;
+            model?: string;
+        };
+        /** @enum {string} */
+        CaptureInputType: "text" | "voice";
+        /** @enum {string} */
+        CaptureStatus: "preview" | "confirmed" | "discarded" | "failed";
+        SourceCapture: {
+            /** Format: uuid */
+            id: string;
+            input_type: components["schemas"]["CaptureInputType"];
+            raw_text: string;
+            transcript_text: string;
+            has_audio: boolean;
+            /** Format: date-time */
+            created_at: string;
+        };
+        PreviewItem: {
+            temp_id: string;
+            type: components["schemas"]["ItemType"];
+            status: components["schemas"]["ItemStatus"];
+            title: string;
+            description: string;
+            priority: number;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            assignee_id?: string | null;
+            assignee_hint?: string;
+            /** @enum {string} */
+            visibility_hint: "private" | "shared_project";
+            project_downgraded: boolean;
+            time_precision: components["schemas"]["TimePrecision"];
+            fuzzy_time_label: string;
+            /** Format: date-time */
+            start_at?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+            waiting_for: string;
+            subtasks: string[];
+            tags: string[];
+            ai_meta: components["schemas"]["ItemAIMeta"];
+        };
+        CapturePreview: {
+            /** @enum {string} */
+            intent: "create";
+            summary: string;
+            items: components["schemas"]["PreviewItem"][];
+        };
+        Capture: {
+            /** Format: uuid */
+            id: string;
+            input_type: components["schemas"]["CaptureInputType"];
+            raw_text: string;
+            transcript_text: string;
+            has_audio: boolean;
+            status: components["schemas"]["CaptureStatus"];
+            error_message: string;
+            model_used: string;
+            preview?: components["schemas"]["CapturePreview"] | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            confirmed_at?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CaptureListResponse: {
+            captures: components["schemas"]["Capture"][];
+        };
+        CreateTextCaptureRequest: {
+            text: string;
+            timezone?: string;
+        };
+        ConfirmCaptureItemInput: {
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            assignee_id?: string | null;
+            type?: components["schemas"]["ItemType"];
+            status?: components["schemas"]["ItemStatus"];
+            priority?: number;
+            title: string;
+            description?: string;
+            time_precision?: components["schemas"]["TimePrecision"];
+            fuzzy_time_label?: string;
+            /** Format: date-time */
+            start_at?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+            waiting_for?: string;
+            tags?: string[];
+            subtasks?: string[];
+            ai_meta?: components["schemas"]["ItemAIMeta"];
+        };
+        ConfirmCaptureRequest: {
+            items: components["schemas"]["ConfirmCaptureItemInput"][];
+        };
+        ConfirmCaptureResponse: {
+            capture: components["schemas"]["Capture"];
+            items: components["schemas"]["Item"][];
+        };
     };
     responses: never;
     parameters: {
         ProjectId: string;
         ItemId: string;
+        AICapability: components["schemas"]["AICapability"];
+        CaptureId: string;
     };
     requestBodies: never;
     headers: never;
@@ -1683,6 +2014,484 @@ export interface operations {
                 };
             };
             /** @description 事项或备注不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAIProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前用户的 LLM 与 STT 配置摘要（含服务端默认配置兜底来源） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProviderListResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    upsertAIProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                capability: components["parameters"]["AICapability"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertAIProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description 已保存的配置（脱敏返回） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProviderConfig"];
+                };
+            };
+            /** @description 配置参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    testAIProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                capability: components["parameters"]["AICapability"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TestAIProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description 连通性测试结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestAIProviderResponse"];
+                };
+            };
+            /** @description 参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 尚未配置对应能力 Provider */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCaptures: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 捕获记录列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureListResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createTextCapture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTextCaptureRequest"];
+            };
+        };
+        responses: {
+            /** @description 拆解完成并生成待确认预览 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Capture"];
+                };
+            };
+            /** @description 输入内容为空或超限 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 尚未配置 LLM 或 AI 返回无法解析的结构化输出 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 上游 AI Provider 调用失败 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createVoiceCapture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description 语音文件（上限 20MB，支持 webm/mp3/wav/m4a/ogg/mp4）
+                     */
+                    audio: string;
+                    /** @description 可选补充说明 */
+                    hint?: string;
+                    /** @description 可选客户端 IANA 时区 */
+                    timezone?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 语音转写与拆解完成，返回待确认预览 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Capture"];
+                };
+            };
+            /** @description 音频缺失、格式不支持或超过大小限制 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 尚未配置 STT/LLM 或拆解输出无法解析 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 上游 STT 或 LLM Provider 调用失败 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCapture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                captureId: components["parameters"]["CaptureId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 捕获详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Capture"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 捕获记录不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCaptureAudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                captureId: components["parameters"]["CaptureId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 音频二进制流 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": string;
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 捕获记录或音频不存在，或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    confirmCapture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                captureId: components["parameters"]["CaptureId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmCaptureRequest"];
+            };
+        };
+        responses: {
+            /** @description 已确认并批量入库 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmCaptureResponse"];
+                };
+            };
+            /** @description 条目参数非法或 capture 状态不可确认 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 捕获记录或目标项目不存在，或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 该捕获记录已确认入库，禁止重复提交 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    discardCapture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                captureId: components["parameters"]["CaptureId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已标记为放弃 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Capture"];
+                };
+            };
+            /** @description 当前状态不可放弃 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 捕获记录不存在或无访问权限 */
             404: {
                 headers: {
                     [name: string]: unknown;

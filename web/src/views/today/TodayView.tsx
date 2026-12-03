@@ -31,6 +31,7 @@ export function TodayView() {
   const spaceScope = useAppStore((s) => s.spaceScope);
   const setSelectedItemId = useAppStore((s) => s.setSelectedItemId);
   const setQuickCreateOpen = useAppStore((s) => s.setQuickCreateOpen);
+  const setAICaptureOpen = useAppStore((s) => s.setAICaptureOpen);
   const setActiveView = useAppStore((s) => s.setActiveView);
 
   const meQuery = useMeQuery();
@@ -154,6 +155,10 @@ export function TodayView() {
             <Button type="submit" variant="primary" disabled={!quickTitle.trim() || createMutation.isPending}>
               <Plus className="h-4 w-4" />
               快速记下
+            </Button>
+            <Button type="button" variant="subtle" onClick={() => setAICaptureOpen(true)}>
+              <Sparkles className="h-3.5 w-3.5 text-[var(--tv-primary)]" />
+              AI 拆解
             </Button>
             <Button type="button" variant="outline" onClick={() => setQuickCreateOpen(true)}>
               完整新建

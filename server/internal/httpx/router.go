@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/cuihe500/time-viewer/server/internal/ai"
 	"github.com/cuihe500/time-viewer/server/internal/auth"
 	"github.com/cuihe500/time-viewer/server/internal/item"
 	"github.com/cuihe500/time-viewer/server/internal/project"
@@ -24,6 +25,7 @@ type RouterDeps struct {
 	Auth       *auth.Service
 	Project    *project.Service
 	Item       *item.Service
+	AI         *ai.Service
 	WebHandler http.Handler
 }
 
@@ -47,6 +49,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	authHandler := auth.NewHandler(deps.Auth)
 	projectHandler := project.NewHandler(deps.Project)
 	itemHandler := item.NewHandler(deps.Item)
+	aiHandler := ai.NewHandler(deps.AI)
 
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Get("/health", handleHealth(deps))
@@ -89,6 +92,20 @@ func NewRouter(deps RouterDeps) http.Handler {
 				ir.Delete("/{itemId}", itemHandler.HandleDelete)
 				ir.Post("/{itemId}/comments", itemHandler.HandleCreateComment)
 				ir.Delete("/{itemId}/comments/{commentId}", itemHandler.HandleDeleteComment)
+			})
+			authed.Route("/ai", func(air chi.Router) {
+				air.Get("/providers", aiHandler.HandleListProviders)
+				air.Put("/providers/{capability}", aiHandler.HandleUpsertProvider)
+				air.Post("/providers/{capability}/test", aiHandler.HandleTestProvider)
+			})
+			authed.Route("/captures", func(cr chi.Router) {
+				cr.Get("/", aiHandler.HandleListCaptures)
+				cr.Post("/text", aiHandler.HandleCreateTextCapture)
+				cr.Post("/voice", aiHandler.HandleCreateVoiceCapture)
+				cr.Get("/{captureId}", aiHandler.HandleGetCapture)
+				cr.Get("/{captureId}/audio", aiHandler.HandleGetCaptureAudio)
+				cr.Post("/{captureId}/confirm", aiHandler.HandleConfirmCapture)
+				cr.Post("/{captureId}/discard", aiHandler.HandleDiscardCapture)
 			})
 		})
 

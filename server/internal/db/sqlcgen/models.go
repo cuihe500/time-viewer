@@ -10,6 +10,37 @@ import (
 	"github.com/google/uuid"
 )
 
+type AiProviderConfig struct {
+	ID              uuid.UUID `json:"id"`
+	UserID          uuid.UUID `json:"user_id"`
+	Capability      string    `json:"capability"`
+	ProviderType    string    `json:"provider_type"`
+	BaseUrl         string    `json:"base_url"`
+	Model           string    `json:"model"`
+	ApiKeyEncrypted string    `json:"api_key_encrypted"`
+	Language        string    `json:"language"`
+	Enabled         bool      `json:"enabled"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+type Capture struct {
+	ID             uuid.UUID  `json:"id"`
+	UserID         uuid.UUID  `json:"user_id"`
+	InputType      string     `json:"input_type"`
+	RawText        string     `json:"raw_text"`
+	TranscriptText string     `json:"transcript_text"`
+	AudioPath      string     `json:"audio_path"`
+	AudioMime      string     `json:"audio_mime"`
+	AiPreviewJson  []byte     `json:"ai_preview_json"`
+	Status         string     `json:"status"`
+	ErrorMessage   string     `json:"error_message"`
+	ModelUsed      string     `json:"model_used"`
+	CreatedAt      time.Time  `json:"created_at"`
+	ConfirmedAt    *time.Time `json:"confirmed_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
 type Item struct {
 	ID             uuid.UUID  `json:"id"`
 	ProjectID      uuid.UUID  `json:"project_id"`

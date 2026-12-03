@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: time-viewer API
-  version: 0.3.0
+  version: 0.4.0
   description: >
     time-viewer 前后端强类型 HTTP API 契约（单一事实来源）。
     所有新增或变更接口均需先更新本文件，再同步生成前端 TypeScript 类型。
@@ -18,6 +18,8 @@ tags:
     description: 个人空间与共同项目（含空间隔离与成员协作）
   - name: Items
     description: 统一事项 CRUD、子任务、批量整理与备注互动
+  - name: AI
+    description: 可插拔 LLM/STT Provider 配置与多模态文本/语音捕获拆解闭环
 
 paths:
   /health:
@@ -792,6 +794,358 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /ai/providers:
+    get:
+      tags: [AI]
+      operationId: listAIProviders
+      summary: 获取当前用户的可插拔 AI Provider 配置（脱敏）
+      responses:
+        '200':
+          description: 当前用户的 LLM 与 STT 配置摘要（含服务端默认配置兜底来源）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AIProviderListResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /ai/providers/{capability}:
+    parameters:
+      - $ref: '#/components/parameters/AICapability'
+    put:
+      tags: [AI]
+      operationId: upsertAIProvider
+      summary: 创建或更新当前用户的指定 AI 能力（llm 或 stt）配置
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertAIProviderRequest'
+      responses:
+        '200':
+          description: 已保存的配置（脱敏返回）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AIProviderConfig'
+        '400':
+          description: 配置参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /ai/providers/{capability}/test:
+    parameters:
+      - $ref: '#/components/parameters/AICapability'
+    post:
+      tags: [AI]
+      operationId: testAIProvider
+      summary: 测试当前已保存或临时传入的 AI Provider 连通性
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestAIProviderRequest'
+      responses:
+        '200':
+          description: 连通性测试结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestAIProviderResponse'
+        '400':
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 尚未配置对应能力 Provider
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /captures:
+    get:
+      tags: [AI]
+      operationId: listCaptures
+      summary: 获取当前用户近期的 AI 捕获记录列表（仅本人可见）
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: 捕获记录列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaptureListResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /captures/text:
+    post:
+      tags: [AI]
+      operationId: createTextCapture
+      summary: 提交文本或聊天记录进行 AI 结构化拆解，返回待确认预览卡片
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTextCaptureRequest'
+      responses:
+        '201':
+          description: 拆解完成并生成待确认预览
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Capture'
+        '400':
+          description: 输入内容为空或超限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 尚未配置 LLM 或 AI 返回无法解析的结构化输出
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: 上游 AI Provider 调用失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /captures/voice:
+    post:
+      tags: [AI]
+      operationId: createVoiceCapture
+      summary: 上传语音录音进行 STT 转写与 AI 结构化拆解，返回待确认预览卡片
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [audio]
+              properties:
+                audio:
+                  type: string
+                  format: binary
+                  description: 语音文件（上限 20MB，支持 webm/mp3/wav/m4a/ogg/mp4）
+                hint:
+                  type: string
+                  maxLength: 500
+                  description: 可选补充说明
+                timezone:
+                  type: string
+                  maxLength: 64
+                  description: 可选客户端 IANA 时区
+      responses:
+        '201':
+          description: 语音转写与拆解完成，返回待确认预览
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Capture'
+        '400':
+          description: 音频缺失、格式不支持或超过大小限制
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 尚未配置 STT/LLM 或拆解输出无法解析
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: 上游 STT 或 LLM Provider 调用失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /captures/{captureId}:
+    parameters:
+      - $ref: '#/components/parameters/CaptureId'
+    get:
+      tags: [AI]
+      operationId: getCapture
+      summary: 获取单条 AI 捕获详情（仅本人可见）
+      responses:
+        '200':
+          description: 捕获详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Capture'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 捕获记录不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /captures/{captureId}/audio:
+    parameters:
+      - $ref: '#/components/parameters/CaptureId'
+    get:
+      tags: [AI]
+      operationId: getCaptureAudio
+      summary: 获取原始语音附件流（仅本人可见）
+      responses:
+        '200':
+          description: 音频二进制流
+          content:
+            audio/*:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 捕获记录或音频不存在，或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /captures/{captureId}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/CaptureId'
+    post:
+      tags: [AI]
+      operationId: confirmCapture
+      summary: 确认预览条目并原子事务批量写入 items（含 1 级子任务与 capture_id 溯源）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmCaptureRequest'
+      responses:
+        '201':
+          description: 已确认并批量入库
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfirmCaptureResponse'
+        '400':
+          description: 条目参数非法或 capture 状态不可确认
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 捕获记录或目标项目不存在，或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 该捕获记录已确认入库，禁止重复提交
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /captures/{captureId}/discard:
+    parameters:
+      - $ref: '#/components/parameters/CaptureId'
+    post:
+      tags: [AI]
+      operationId: discardCapture
+      summary: 放弃当前拆解预览
+      responses:
+        '200':
+          description: 已标记为放弃
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Capture'
+        '400':
+          description: 当前状态不可放弃
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 捕获记录不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   parameters:
     ProjectId:
@@ -803,6 +1157,19 @@ components:
         format: uuid
     ItemId:
       name: itemId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AICapability:
+      name: capability
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/AICapability'
+    CaptureId:
+      name: captureId
       in: path
       required: true
       schema:
@@ -1296,6 +1663,10 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/ItemComment'
+            source_capture:
+              oneOf:
+                - $ref: '#/components/schemas/SourceCapture'
+                - type: 'null'
 
     ItemListResponse:
       type: object
@@ -1499,3 +1870,386 @@ components:
           type: string
           minLength: 1
           maxLength: 2000
+
+    AICapability:
+      type: string
+      enum: [llm, stt]
+
+    AIProviderSource:
+      type: string
+      enum: [user, server_default, none]
+
+    AIProviderConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - capability
+        - source
+        - configured
+        - enabled
+        - provider_type
+        - base_url
+        - model
+        - has_api_key
+        - api_key_masked
+        - language
+      properties:
+        capability:
+          $ref: '#/components/schemas/AICapability'
+        source:
+          $ref: '#/components/schemas/AIProviderSource'
+        configured:
+          type: boolean
+        enabled:
+          type: boolean
+        provider_type:
+          type: string
+        base_url:
+          type: string
+        model:
+          type: string
+        has_api_key:
+          type: boolean
+        api_key_masked:
+          type: string
+        language:
+          type: string
+        updated_at:
+          type: [string, 'null']
+          format: date-time
+
+    AIProviderListResponse:
+      type: object
+      additionalProperties: false
+      required: [llm, stt]
+      properties:
+        llm:
+          $ref: '#/components/schemas/AIProviderConfig'
+        stt:
+          $ref: '#/components/schemas/AIProviderConfig'
+
+    UpsertAIProviderRequest:
+      type: object
+      additionalProperties: false
+      required: [provider_type, base_url, model]
+      properties:
+        provider_type:
+          type: string
+          enum: [openai_compatible, openai_whisper]
+        base_url:
+          type: string
+          minLength: 1
+          maxLength: 500
+        model:
+          type: string
+          minLength: 1
+          maxLength: 200
+        api_key:
+          type: string
+          maxLength: 500
+        clear_api_key:
+          type: boolean
+        language:
+          type: string
+          maxLength: 20
+        enabled:
+          type: boolean
+
+    TestAIProviderRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        provider_type:
+          type: string
+          enum: [openai_compatible, openai_whisper]
+        base_url:
+          type: string
+          maxLength: 500
+        model:
+          type: string
+          maxLength: 200
+        api_key:
+          type: string
+          maxLength: 500
+        language:
+          type: string
+          maxLength: 20
+
+    TestAIProviderResponse:
+      type: object
+      additionalProperties: false
+      required: [ok, capability, latency_ms, message]
+      properties:
+        ok:
+          type: boolean
+        capability:
+          $ref: '#/components/schemas/AICapability'
+        latency_ms:
+          type: integer
+          minimum: 0
+        message:
+          type: string
+        model:
+          type: string
+
+    CaptureInputType:
+      type: string
+      enum: [text, voice]
+
+    CaptureStatus:
+      type: string
+      enum: [preview, confirmed, discarded, failed]
+
+    SourceCapture:
+      type: object
+      additionalProperties: false
+      required: [id, input_type, raw_text, transcript_text, has_audio, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        input_type:
+          $ref: '#/components/schemas/CaptureInputType'
+        raw_text:
+          type: string
+        transcript_text:
+          type: string
+        has_audio:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    PreviewItem:
+      type: object
+      additionalProperties: false
+      required:
+        - temp_id
+        - type
+        - status
+        - title
+        - description
+        - priority
+        - project_id
+        - visibility_hint
+        - project_downgraded
+        - time_precision
+        - fuzzy_time_label
+        - waiting_for
+        - subtasks
+        - tags
+        - ai_meta
+      properties:
+        temp_id:
+          type: string
+        type:
+          $ref: '#/components/schemas/ItemType'
+        status:
+          $ref: '#/components/schemas/ItemStatus'
+        title:
+          type: string
+        description:
+          type: string
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 3
+        project_id:
+          type: string
+          format: uuid
+        assignee_id:
+          type: [string, 'null']
+          format: uuid
+        assignee_hint:
+          type: string
+        visibility_hint:
+          type: string
+          enum: [private, shared_project]
+        project_downgraded:
+          type: boolean
+        time_precision:
+          $ref: '#/components/schemas/TimePrecision'
+        fuzzy_time_label:
+          type: string
+        start_at:
+          type: [string, 'null']
+          format: date-time
+        due_at:
+          type: [string, 'null']
+          format: date-time
+        waiting_for:
+          type: string
+        subtasks:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+        ai_meta:
+          $ref: '#/components/schemas/ItemAIMeta'
+
+    CapturePreview:
+      type: object
+      additionalProperties: false
+      required: [intent, summary, items]
+      properties:
+        intent:
+          type: string
+          enum: [create]
+        summary:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PreviewItem'
+
+    Capture:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - input_type
+        - raw_text
+        - transcript_text
+        - has_audio
+        - status
+        - error_message
+        - model_used
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        input_type:
+          $ref: '#/components/schemas/CaptureInputType'
+        raw_text:
+          type: string
+        transcript_text:
+          type: string
+        has_audio:
+          type: boolean
+        status:
+          $ref: '#/components/schemas/CaptureStatus'
+        error_message:
+          type: string
+        model_used:
+          type: string
+        preview:
+          oneOf:
+            - $ref: '#/components/schemas/CapturePreview'
+            - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+        confirmed_at:
+          type: [string, 'null']
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CaptureListResponse:
+      type: object
+      additionalProperties: false
+      required: [captures]
+      properties:
+        captures:
+          type: array
+          items:
+            $ref: '#/components/schemas/Capture'
+
+    CreateTextCaptureRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        timezone:
+          type: string
+          maxLength: 64
+
+    ConfirmCaptureItemInput:
+      type: object
+      additionalProperties: false
+      required: [title, project_id]
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        assignee_id:
+          type: [string, 'null']
+          format: uuid
+        type:
+          $ref: '#/components/schemas/ItemType'
+        status:
+          $ref: '#/components/schemas/ItemStatus'
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 3
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 10000
+        time_precision:
+          $ref: '#/components/schemas/TimePrecision'
+        fuzzy_time_label:
+          type: string
+          maxLength: 80
+        start_at:
+          type: [string, 'null']
+          format: date-time
+        due_at:
+          type: [string, 'null']
+          format: date-time
+        waiting_for:
+          type: string
+          maxLength: 80
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 32
+        subtasks:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        ai_meta:
+          $ref: '#/components/schemas/ItemAIMeta'
+
+    ConfirmCaptureRequest:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ConfirmCaptureItemInput'
+
+    ConfirmCaptureResponse:
+      type: object
+      additionalProperties: false
+      required: [capture, items]
+      properties:
+        capture:
+          $ref: '#/components/schemas/Capture'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Item'

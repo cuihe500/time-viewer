@@ -1,0 +1,352 @@
+[
+  {
+    "id": "g01_exact_event",
+    "name": "单条精确会议日程",
+    "input": "明天下午3点到4点和老王在3楼会议室对齐接口文档",
+    "expectations": {
+      "min_items": 1,
+      "max_items": 1,
+      "require_types": ["event"],
+      "require_private_only": true,
+      "require_fuzzy_preserved": false
+    },
+    "reference_output": {
+      "intent": "create",
+      "summary": "识别出 1 场明天的接口对齐会议",
+      "items": [
+        {
+          "temp_id": "t1",
+          "type": "event",
+          "title": "和老王对齐接口文档",
+          "priority": 1,
+          "suggested_project_id": "11111111-1111-1111-1111-111111111111",
+          "visibility_hint": "private",
+          "assignee_hint": "self",
+          "time_precision": "exact",
+          "start_at": "2026-12-04T15:00:00+08:00",
+          "due_at": "2026-12-04T16:00:00+08:00",
+          "location": "3楼会议室",
+          "tags": ["工作", "会议"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "g02_mixed_shared_and_private",
+    "name": "混合口语：共同旅行+私密跟进",
+    "input": "杭州旅行周五晚上之前我来订高铁票和西湖边酒店；对了工作上还要等老王本周内把新版接口文档发我",
+    "expectations": {
+      "min_items": 2,
+      "max_items": 3,
+      "require_types": ["task", "followup"],
+      "require_private_only": false,
+      "require_shared_item": true,
+      "require_fuzzy_preserved": true
+    },
+    "reference_output": {
+      "intent": "create",
+      "summary": "识别出 1 项杭州共同旅行订票任务与 1 条个人工作跟进",
+      "items": [
+        {
+          "temp_id": "t1",
+          "type": "task",
+          "title": "预订杭州往返高铁票与西湖边酒店",
+          "priority": 1,
+          "suggested_project_id": "22222222-2222-2222-2222-222222222222",
+          "visibility_hint": "shared_project",
+          "assignee_hint": "self",
+          "time_precision": "exact",
+          "due_at": "2026-12-04T22:00:00+08:00",
+          "subtasks": ["预订往返高铁票", "预订西湖附近酒店"],
+          "tags": ["出行", "杭州"]
+        },
+        {
+          "temp_id": "t2",
+          "type": "followup",
+          "title": "等老王发送新版接口文档",
+          "priority": 2,
+          "suggested_project_id": "11111111-1111-1111-1111-111111111111",
+          "visibility_hint": "private",
+          "waiting_for": "老王",
+          "time_precision": "fuzzy",
+          "fuzzy_time_label": "本周内",
+          "suggested_due_at": "2026-12-06T18:00:00+08:00",
+          "tags": ["工作", "接口"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "g03_fuzzy_times",
+    "name": "多条模糊时间不编造硬截止",
+    "input": "下周抽空去医院洗个牙，另外本月底前有空把车险续一下",
+    "expectations": {
+      "min_items": 2,
+      "max_items": 2,
+      "require_types": ["task"],
+      "require_private_only": true,
+      "require_fuzzy_preserved": true
+    },
+    "reference_output": {
+      "intent": "create",
+      "summary": "识别出 2 条弹性排期的个人生活待办",
+      "items": [
+        {
+          "temp_id": "t1",
+          "type": "task",
+          "title": "去医院洗牙",
+          "priority": 2,
+          "suggested_project_id": "11111111-1111-1111-1111-111111111111",
+          "visibility_hint": "private",
+          "time_precision": "fuzzy",
+          "fuzzy_time_label": "下周抽空",
+          "tags": ["健康"]
+        },
+        {
+          "temp_id": "t2",
+          "type": "task",
+          "title": "办理车险续保",
+          "priority": 2,
+          "suggested_project_id": "11111111-1111-1111-1111-111111111111",
+          "visibility_hint": "private",
+          "time_precision": "fuzzy",
+          "fuzzy_time_label": "本月底前",
+          "tags": ["车务", "财务"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "g04_chat_shared_division",
+    "name": "微信对话共同项目分工与里程碑",
+    "input": "小美：杭州旅行12月20号上午出发对吧？\n我：对的，那我负责查租车和订民宿，小美你负责整理美食和景点清单好不好\n小美：没问题，我周日前整理好",
+    "expectations": {
+      "min_items": 3,
+      "max_items": 4,
+      "require_types": ["task", "milestone"],
+      "require_private_only": false,
+      "require_shared_item": true,
+      "require_fuzzy_preserved": false
+    },
+    "reference_output": {
+      "intent": "create",
+      "summary": "识别出杭州旅行的出发里程碑及双方分工任务",
+      "items": [
+        {
+          "temp_id": "t1",
+          "type": "milestone",
+          "title": "出发去杭州旅行",
+          "priority": 1,
+          "suggested_project_id": "22222222-2222-2222-2222-222222222222",
+          "visibility_hint": "shared_project",
+          "time_precision": "date_only",
+          "due_at": "2026-12-20T10:00:00+08:00",
+          "tags": ["出行"]
+        },
+        {
+          "temp_id": "t2",
+          "type": "task",
+          "title": "查杭州租车与预订民宿",
+          "priority": 2,
+          "suggested_project_id": "22222222-2222-2222-2222-222222222222",
+          "visibility_hint": "shared_project",
+          "assignee_hint": "self",
+          "time_precision": "fuzzy",
+          "fuzzy_time_label": "出发前",
+          "subtasks": ["查询租车方案", "预订民宿"],
+          "tags": ["出行"]
+        },
+        {
+          "temp_id": "t3",
+          "type": "task",
+          "title": "整理杭州美食与景点清单",
+          "priority": 2,
+          "suggested_project_id": "22222222-2222-2222-2222-222222222222",
+          "visibility_hint": "shared_project",
+          "assignee_hint": "小美",
+          "time_precision": "date_only",
+          "due_at": "2026-12-06T18:00:00+08:00",
+          "tags": ["攻略"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "g05_followup_property",
+    "name": "等待物业回复跟进项",
+    "input": "物业说周四下班前答复卫生间漏水维修方案，到时候记得催一下物业王师傅",
+    "expectations": {
+      "min_items": 1,
+      "max_items": 1,
+      "require_types": ["followup"],
+      "require_private_only": true,
+      "require_fuzzy_preserved": false
+    },
+    "reference_output": {
+      "intent": "create",
+      "summary": "识别出 1 条等待物业答复的跟进事项",
+      "items": [
+        {
+          "temp_id": "t1",
+          "type": "followup",
+          "title": "跟进物业卫生间漏水维修方案",
+          "priority": 1,
+          "suggested_project_id": "11111111-1111-1111-1111-111111111111",
+          "visibility_hint": "private",
+          "waiting_for": "物业王师傅",
+          "time_precision": "exact",
+          "due_at": "2026-12-03T18:00:00+08:00",
+          "tags": ["居家", "物业"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "g06_memo_preference",
+    "name": "随手记伴侣喜好备忘",
+    "input": "小美昨天随口提过想吃城西那家寿喜烧，说汤底特别香",
+    "expectations": {
+      "min_items": 1,
+      "max_items": 1,
+      "require_types": ["memo"],
+      "require_private_only": true,
+      "require_fuzzy_preserved": false
+    },
+    "reference_output": {
+      "intent": "create",
+      "summary": "识别出 1 条餐饮喜好备忘",
+      "items": [
+        {
+          "temp_id": "t1",
+          "type": "memo",
+          "title": "小美想吃城西那家寿喜烧",
+          "description": "提到汤底特别香",
+          "priority": 3,
+          "suggested_project_id": "11111111-1111-1111-1111-111111111111",
+          "visibility_hint": "private",
+          "time_precision": "none",
+          "tags": ["美食", "备忘"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "g07_recurring_weekly_report",
+    "name": "周期性习惯事项",
+    "input": "以后每周五下午5点记得发团队周报",
+    "expectations": {
+      "min_items": 1,
+      "max_items": 1,
+      "require_types": ["recurring"],
+      "require_private_only": true,
+      "require_fuzzy_preserved": false
+    },
+    "reference_output": {
+      "intent": "create",
+      "summary": "识别出 1 条每周重复的工作事项",
+      "items": [
+        {
+          "temp_id": "t1",
+          "type": "recurring",
+          "title": "发送团队周报",
+          "priority": 2,
+          "suggested_project_id": "11111111-1111-1111-1111-111111111111",
+          "visibility_hint": "private",
+          "time_precision": "exact",
+          "due_at": "2026-12-04T17:00:00+08:00",
+          "tags": ["工作", "周报"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "g08_private_finance_isolation",
+    "name": "私密财务严格保持个人空间",
+    "input": "周五前记得给招商银行打电话申请免除信用卡年费，这是我自己的私事",
+    "expectations": {
+      "min_items": 1,
+      "max_items": 1,
+      "require_types": ["task"],
+      "require_private_only": true,
+      "require_fuzzy_preserved": false
+    },
+    "reference_output": {
+      "intent": "create",
+      "summary": "识别出 1 条个人财务待办",
+      "items": [
+        {
+          "temp_id": "t1",
+          "type": "task",
+          "title": "致电招商银行申请免除信用卡年费",
+          "priority": 2,
+          "suggested_project_id": "11111111-1111-1111-1111-111111111111",
+          "visibility_hint": "private",
+          "assignee_hint": "self",
+          "time_precision": "date_only",
+          "due_at": "2026-12-04T18:00:00+08:00",
+          "tags": ["财务"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "g09_subtasks_decomposition",
+    "name": "单任务含多步子清单",
+    "input": "这周末把阳台大扫除一下：先网购买两个收纳箱，再把堆着的旧纸箱扔了，最后把玻璃窗擦干净",
+    "expectations": {
+      "min_items": 1,
+      "max_items": 1,
+      "require_types": ["task"],
+      "require_private_only": true,
+      "require_fuzzy_preserved": true,
+      "min_subtasks": 3
+    },
+    "reference_output": {
+      "intent": "create",
+      "summary": "识别出 1 项含 3 个步骤的周末大扫除任务",
+      "items": [
+        {
+          "temp_id": "t1",
+          "type": "task",
+          "title": "阳台大扫除",
+          "priority": 2,
+          "suggested_project_id": "11111111-1111-1111-1111-111111111111",
+          "visibility_hint": "private",
+          "time_precision": "fuzzy",
+          "fuzzy_time_label": "本周末",
+          "subtasks": ["网购两个收纳箱", "清理并丢弃旧纸箱", "擦干净阳台玻璃窗"],
+          "tags": ["居家", "整理"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "g10_unscheduled_errand",
+    "name": "无时间日常采买",
+    "input": "顺手买两卷厨房用纸和一袋猫粮",
+    "expectations": {
+      "min_items": 1,
+      "max_items": 2,
+      "require_types": ["task"],
+      "require_private_only": true,
+      "require_fuzzy_preserved": false
+    },
+    "reference_output": {
+      "intent": "create",
+      "summary": "识别出 1 条无固定时间的日用品采购待办",
+      "items": [
+        {
+          "temp_id": "t1",
+          "type": "task",
+          "title": "购买厨房用纸和猫粮",
+          "priority": 3,
+          "suggested_project_id": "11111111-1111-1111-1111-111111111111",
+          "visibility_hint": "private",
+          "time_precision": "none",
+          "subtasks": ["厨房用纸两卷", "猫粮一袋"],
+          "tags": ["采购", "生活"]
+        }
+      ]
+    }
+  }
+]

@@ -26,6 +26,16 @@ type Config struct {
 	AllowOpenRegister bool
 	SessionTTL        time.Duration
 	CookieSecure      bool
+	DefaultLLM        AIProviderEnv
+	DefaultSTT        AIProviderEnv
+}
+
+// AIProviderEnv holds optional server-wide default AI provider credentials from env.
+type AIProviderEnv struct {
+	BaseURL  string
+	Model    string
+	APIKey   string
+	Language string
 }
 
 // Load reads configuration from environment variables and validates required fields.
@@ -91,6 +101,17 @@ func LoadFromLookup(lookup func(string) (string, bool), version string) (Config,
 		AllowOpenRegister: allowOpenRegister,
 		SessionTTL:        time.Duration(sessionHours) * time.Hour,
 		CookieSecure:      cookieSecure,
+		DefaultLLM: AIProviderEnv{
+			BaseURL: get("AI_LLM_BASE_URL", ""),
+			Model:   get("AI_LLM_MODEL", ""),
+			APIKey:  get("AI_LLM_API_KEY", ""),
+		},
+		DefaultSTT: AIProviderEnv{
+			BaseURL:  get("AI_STT_BASE_URL", ""),
+			Model:    get("AI_STT_MODEL", ""),
+			APIKey:   get("AI_STT_API_KEY", ""),
+			Language: get("AI_STT_LANGUAGE", "zh"),
+		},
 	}
 
 	if err := cfg.Validate(); err != nil {

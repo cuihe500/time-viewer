@@ -127,11 +127,23 @@ type Comment struct {
 	UpdatedAt time.Time   `json:"updated_at"`
 }
 
+// SourceCapture matches docs/openapi.yaml#/components/schemas/SourceCapture.
+// Only populated for the original capture owner to prevent cross-user privacy leakage.
+type SourceCapture struct {
+	ID             uuid.UUID `json:"id"`
+	InputType      string    `json:"input_type"`
+	RawText        string    `json:"raw_text"`
+	TranscriptText string    `json:"transcript_text"`
+	HasAudio       bool      `json:"has_audio"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
 // Detail matches docs/openapi.yaml#/components/schemas/ItemDetail.
 type Detail struct {
 	Item
-	Subtasks []Item    `json:"subtasks"`
-	Comments []Comment `json:"comments"`
+	Subtasks      []Item         `json:"subtasks"`
+	Comments      []Comment      `json:"comments"`
+	SourceCapture *SourceCapture `json:"source_capture"`
 }
 
 // ListFilter represents validated query parameters for GET /api/v1/items.
@@ -156,6 +168,7 @@ type ListFilter struct {
 type CreateInput struct {
 	ProjectID      *uuid.UUID     `json:"project_id"`
 	ParentID       *uuid.UUID     `json:"parent_id"`
+	CaptureID      *uuid.UUID     `json:"-"`
 	AssigneeID     *uuid.UUID     `json:"assignee_id"`
 	Type           string         `json:"type"`
 	Status         string         `json:"status"`

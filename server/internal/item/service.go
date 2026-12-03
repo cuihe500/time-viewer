@@ -175,10 +175,31 @@ func (s *Service) GetDetail(ctx context.Context, userID, itemID uuid.UUID) (Deta
 		})
 	}
 
+	var sourceCapture *SourceCapture
+	if row.CaptureID != nil {
+		scRow, scErr := s.queries.GetSourceCaptureForUser(ctx, sqlcgen.GetSourceCaptureForUserParams{
+			ID:     *row.CaptureID,
+			UserID: userID,
+		})
+		if scErr == nil {
+			sourceCapture = &SourceCapture{
+				ID:             scRow.ID,
+				InputType:      scRow.InputType,
+				RawText:        scRow.RawText,
+				TranscriptText: scRow.TranscriptText,
+				HasAudio:       strings.TrimSpace(scRow.AudioPath) != "",
+				CreatedAt:      scRow.CreatedAt,
+			}
+		} else if !errors.Is(scErr, pgx.ErrNoRows) {
+			return Detail{}, fmt.Errorf("load source capture for user: %w", scErr)
+		}
+	}
+
 	return Detail{
-		Item:     mapGetRowToItem(row),
-		Subtasks: subtasks,
-		Comments: comments,
+		Item:          mapGetRowToItem(row),
+		Subtasks:      subtasks,
+		Comments:      comments,
+		SourceCapture: sourceCapture,
 	}, nil
 }
 
@@ -187,6 +208,18 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, input CreateInpu
 	if s.pool == nil {
 		return Item{}, fmt.Errorf("database not configured")
 	}
+	return s.createWithQueries(ctx, s.queries, userID, input)
+}
+
+// CreateWithTx inserts a new item or subtask inside an existing transaction (used by AI capture confirmation).
+func (s *Service) CreateWithTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID, input CreateInput) (Item, error) {
+	if tx == nil {
+		return Item{}, fmt.Errorf("transaction is required")
+	}
+	return s.createWithQueries(ctx, sqlcgen.New(tx), userID, input)
+}
+
+func (s *Service) createWithQueries(ctx context.Context, q *sqlcgen.Queries, userID uuid.UUID, input CreateInput) (Item, error) {
 
 	title, err := validateTitle(input.Title)
 	if err != nil {
@@ -263,7 +296,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, input CreateInpu
 
 	var projectID uuid.UUID
 	if input.ParentID != nil {
-		parent, pErr := s.queries.GetItemForUser(ctx, sqlcgen.GetItemForUserParams{
+		parent, pErr := q.GetItemForUser(ctx, sqlcgen.GetItemForUserParams{
 			ID:     *input.ParentID,
 			UserID: userID,
 		})
@@ -281,7 +314,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, input CreateInpu
 		}
 		projectID = parent.ProjectID
 	} else if input.ProjectID != nil {
-		if _, mErr := s.queries.GetProjectMembershipRole(ctx, sqlcgen.GetProjectMembershipRoleParams{
+		if _, mErr := q.GetProjectMembershipRole(ctx, sqlcgen.GetProjectMembershipRoleParams{
 			ProjectID: *input.ProjectID,
 			UserID:    userID,
 		}); mErr != nil {
@@ -292,7 +325,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, input CreateInpu
 		}
 		projectID = *input.ProjectID
 	} else {
-		defaultID, dErr := s.queries.GetDefaultPersonalProjectID(ctx, userID)
+		defaultID, dErr := q.GetDefaultPersonalProjectID(ctx, userID)
 		if dErr != nil {
 			if errors.Is(dErr, pgx.ErrNoRows) {
 				return Item{}, ErrNotFound
@@ -303,7 +336,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, input CreateInpu
 	}
 
 	if input.AssigneeID != nil {
-		if _, aErr := s.queries.GetProjectMembershipRole(ctx, sqlcgen.GetProjectMembershipRoleParams{
+		if _, aErr := q.GetProjectMembershipRole(ctx, sqlcgen.GetProjectMembershipRoleParams{
 			ProjectID: projectID,
 			UserID:    *input.AssigneeID,
 		}); aErr != nil {
@@ -314,10 +347,10 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, input CreateInpu
 		}
 	}
 
-	createdID, err := s.queries.CreateItem(ctx, sqlcgen.CreateItemParams{
+	createdID, err := q.CreateItem(ctx, sqlcgen.CreateItemParams{
 		ProjectID:      projectID,
 		ParentID:       input.ParentID,
-		CaptureID:      nil,
+		CaptureID:      input.CaptureID,
 		CreatorID:      userID,
 		AssigneeID:     input.AssigneeID,
 		Type:           itemType,
@@ -342,7 +375,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, input CreateInpu
 		return Item{}, fmt.Errorf("insert item: %w", err)
 	}
 
-	row, err := s.queries.GetItemForUser(ctx, sqlcgen.GetItemForUserParams{
+	row, err := q.GetItemForUser(ctx, sqlcgen.GetItemForUserParams{
 		ID:     createdID,
 		UserID: userID,
 	})
