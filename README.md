@@ -2,9 +2,9 @@
 
 > 面向个人与亲密小圈子（伴侣 / 好友）的 **AI 驱动日常任务跟踪、多维时间可视化与主动提醒 Web 看板（PWA）**。
 
-![Status](https://img.shields.io/badge/status-planning-amber)
+![Status](https://img.shields.io/badge/status-v1.5%20delivered-emerald)
 ![Frontend](https://img.shields.io/badge/frontend-React%2019%20%2B%20Vite%20%2B%20TS-61dafb)
-![Backend](https://img.shields.io/badge/backend-Go%201.23%2B-00add8)
+![Backend](https://img.shields.io/badge/backend-Go%201.25%2B-00add8)
 ![Database](https://img.shields.io/badge/database-PostgreSQL%2016%2B-336791)
 
 ---
@@ -54,28 +54,37 @@
 
 ---
 
-## 📚 项目文档
+## 📚 项目文档与功能实测指南
 
-当前项目处于**产品与架构规划阶段**，核心规划与研发约束已沉淀为以下文档：
+核心规划、架构约束与每个功能切片的带截图验收文档：
 
 - [产品需求规划文档（PRD）](./docs/PRD.md) — 产品定位、AI 深度拆解体系、6 大视图与信息排布、协作提醒及路线图
 - [系统架构与技术设计文档](./docs/ARCHITECTURE.md) — 轻量化单体架构、PostgreSQL 数据模型、可插拔 AI 管道、提醒调度与部署设计
 - [研发章程与架构约束（CLAUDE.md）](./CLAUDE.md) — 技术红线、安全隐私铁律、AI-Friendly 契约工作流与编码规范
+- [OpenAPI 3.1 接口契约](./docs/openapi.yaml) — 全量前后端强类型接口定义
+- **功能说明文档（附真实环境实测截图）**：
+  - [Slice 4 — 甘特时间轴、待排期池拖拽与 DAG 依赖顺延](./docs/features/s4-gantt-timeline.md)
+  - [Slice 5 — SKIP LOCKED 提醒调度器与 7 通道加密推送](./docs/features/s5-reminders-notifications.md)
+  - [Slice 6 — 日历视图（月/周/日时间块）与多模式状态看板](./docs/features/s6-calendar-kanban.md)
+  - [Slice 7 — 人物与跟进视角、别名合并与 AI 人物归一化](./docs/features/s7-people-followup.md)
+  - [Slice 8 — 多模态 VLM 截图识图与自然语言改查（UPDATE / QUERY）](./docs/features/s8-multimodal-nl-ai.md)
+  - [Slice 9 — 共同项目实时 SSE 同步、协作变更提醒与移动端 PWA 适配](./docs/features/s9-realtime-sse-pwa.md)
+  - [Slice 10 — RRULE 周期事项、AI 每日简报、iCal 日历订阅与个人轻复盘](./docs/features/s10-rrule-brief-ical-review.md)
 
 ---
 
 ## 🗺️ 实施路线图
 
 - [x] **Phase 0：产品与架构规划**（PRD、系统架构设计、研发章程定稿）
-- [ ] **Phase 1：MVP 核心闭环**（账号与空间、语音/文本 AI 拆解预览、今日聚焦 + 基础甘特图与待排期池拖拽 + 清单、Webhook/Bark 提醒、单容器 Docker 部署）
-- [ ] **Phase 2：V1.0 完整体验**（截图多模态识图、自然语言改查、甘特图依赖/层级/忙闲、日历/看板/人物视角补齐、共同项目 SSE 实时同步、PWA 深度适配）
-- [ ] **Phase 3：V1.5 效率进阶**（RRULE 周期事项、AI 每日简报、ICS 日历订阅、复盘统计）
+- [x] **Phase 1：MVP 核心闭环**（账号与空间、语音/文本 AI 拆解预览、今日聚焦 + 甘特图与待排期池拖拽/依赖 + 清单、7 通道加密提醒与调度器、单容器 Docker 部署）
+- [x] **Phase 2：V1.0 完整体验**（截图 VLM 多模态识图、自然语言 Diff 修改与问答查询、甘特图依赖/层级/忙闲、日历/看板/人物视角补齐、共同项目 SSE 实时同步、移动端 PWA 深度适配）
+- [x] **Phase 3：V1.5 效率进阶**（RRULE 周期事项与打卡推进、AI 每日早晚简报、ICS 只读日历订阅、个人轻复盘与 AI 洞察）
 
 ---
 
-## 🚀 部署说明（规划）
+## 🚀 部署说明
 
-默认部署方式为**单应用容器 + 外接既有 PostgreSQL 16+**（不包含数据库容器），通过 `.env` 配置数据库连接与密钥即可启动：
+默认部署方式为**单应用容器 + 外接既有 PostgreSQL 16+**（不包含数据库容器），前端产物通过 Go `embed.FS` 内嵌在单一二进制中。通过 `.env` 配置数据库连接与密钥即可启动：
 
 ```bash
 # 准备环境变量（DATABASE_URL / APP_SECRET 等）
@@ -84,5 +93,3 @@ cp .env.example .env
 # 启动单应用容器（启动时自动通过 goose 执行数据库迁移）
 docker compose -f deploy/docker-compose.yml up -d
 ```
-
-> 注：当前尚未进入代码实现阶段，`deploy/` 与 `server/`、`web/` 将在 Phase 1 启动后建立。
