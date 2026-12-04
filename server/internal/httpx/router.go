@@ -10,6 +10,7 @@ import (
 	"github.com/cuihe500/time-viewer/server/internal/item"
 	"github.com/cuihe500/time-viewer/server/internal/people"
 	"github.com/cuihe500/time-viewer/server/internal/project"
+	"github.com/cuihe500/time-viewer/server/internal/realtime"
 	"github.com/cuihe500/time-viewer/server/internal/reminder"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -30,6 +31,7 @@ type RouterDeps struct {
 	AI         *ai.Service
 	Reminder   *reminder.Service
 	People     *people.Service
+	Realtime   *realtime.Hub
 	WebHandler http.Handler
 }
 
@@ -48,7 +50,6 @@ func NewRouter(deps RouterDeps) http.Handler {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(60 * time.Second))
 
 	authHandler := auth.NewHandler(deps.Auth)
 	projectHandler := project.NewHandler(deps.Project)
@@ -56,96 +57,107 @@ func NewRouter(deps RouterDeps) http.Handler {
 	aiHandler := ai.NewHandler(deps.AI)
 	reminderHandler := reminder.NewHandler(deps.Reminder)
 	peopleHandler := people.NewHandler(deps.People)
+	realtimeHandler := realtime.NewHandler(deps.Realtime)
 
 	r.Route("/api/v1", func(api chi.Router) {
-		api.Get("/health", handleHealth(deps))
-
-		// Public auth endpoints
-		api.Route("/auth", func(ar chi.Router) {
-			ar.Get("/status", authHandler.HandleStatus)
-			ar.Post("/register", authHandler.HandleRegister)
-			ar.Post("/login", authHandler.HandleLogin)
-			ar.Post("/logout", authHandler.HandleLogout)
-
-			// Authenticated auth endpoints
-			ar.Group(func(authed chi.Router) {
-				authed.Use(auth.RequireAuth(deps.Auth))
-				authed.Get("/me", authHandler.HandleMe)
-				authed.Get("/invites", authHandler.HandleListInvites)
-				authed.Post("/invites", authHandler.HandleCreateInvite)
-			})
+		// SSE stream MUST NOT inherit the 60s REST Timeout middleware so long-lived
+		// real-time connections stay open continuously (with 25s heartbeats).
+		api.Group(func(sse chi.Router) {
+			sse.Use(auth.RequireAuth(deps.Auth))
+			sse.Get("/events/stream", realtimeHandler.HandleStream)
 		})
 
-		// Authenticated project & item endpoints
-		api.Group(func(authed chi.Router) {
-			authed.Use(auth.RequireAuth(deps.Auth))
-			authed.Route("/projects", func(pr chi.Router) {
-				pr.Get("/", projectHandler.HandleList)
-				pr.Post("/", projectHandler.HandleCreate)
-				pr.Post("/join", projectHandler.HandleJoin)
-				pr.Get("/{projectId}", projectHandler.HandleGet)
-				pr.Patch("/{projectId}", projectHandler.HandleUpdate)
-				pr.Delete("/{projectId}", projectHandler.HandleDelete)
-				pr.Post("/{projectId}/invite-code/rotate", projectHandler.HandleRotateInviteCode)
-				pr.Patch("/{projectId}/mute", projectHandler.HandleSetMute)
-				pr.Delete("/{projectId}/members/{userId}", projectHandler.HandleRemoveMember)
+		api.Group(func(rest chi.Router) {
+			rest.Use(middleware.Timeout(60 * time.Second))
+			rest.Get("/health", handleHealth(deps))
+
+			// Public auth endpoints
+			rest.Route("/auth", func(ar chi.Router) {
+				ar.Get("/status", authHandler.HandleStatus)
+				ar.Post("/register", authHandler.HandleRegister)
+				ar.Post("/login", authHandler.HandleLogin)
+				ar.Post("/logout", authHandler.HandleLogout)
+
+				// Authenticated auth endpoints
+				ar.Group(func(authed chi.Router) {
+					authed.Use(auth.RequireAuth(deps.Auth))
+					authed.Get("/me", authHandler.HandleMe)
+					authed.Get("/invites", authHandler.HandleListInvites)
+					authed.Post("/invites", authHandler.HandleCreateInvite)
+				})
 			})
-			authed.Route("/items", func(ir chi.Router) {
-				ir.Get("/", itemHandler.HandleList)
-				ir.Post("/", itemHandler.HandleCreate)
-				ir.Post("/batch", itemHandler.HandleBatch)
-				ir.Get("/{itemId}", itemHandler.HandleGet)
-				ir.Patch("/{itemId}", itemHandler.HandleUpdate)
-				ir.Delete("/{itemId}", itemHandler.HandleDelete)
-				ir.Post("/{itemId}/reschedule", itemHandler.HandleReschedule)
-				ir.Get("/{itemId}/reminders", reminderHandler.HandleListItemReminders)
-				ir.Post("/{itemId}/reminders", reminderHandler.HandleCreateItemReminder)
-				ir.Put("/{itemId}/people", peopleHandler.HandleSetItemPeople)
-				ir.Post("/{itemId}/comments", itemHandler.HandleCreateComment)
-				ir.Delete("/{itemId}/comments/{commentId}", itemHandler.HandleDeleteComment)
-			})
-			authed.Route("/dependencies", func(dr chi.Router) {
-				dr.Get("/", itemHandler.HandleListDependencies)
-				dr.Post("/", itemHandler.HandleCreateDependency)
-				dr.Delete("/{dependencyId}", itemHandler.HandleDeleteDependency)
-			})
-			authed.Route("/notification-channels", func(nc chi.Router) {
-				nc.Get("/", reminderHandler.HandleListChannels)
-				nc.Post("/", reminderHandler.HandleCreateChannel)
-				nc.Patch("/{channelId}", reminderHandler.HandleUpdateChannel)
-				nc.Delete("/{channelId}", reminderHandler.HandleDeleteChannel)
-				nc.Post("/{channelId}/test", reminderHandler.HandleTestChannel)
-			})
-			authed.Route("/reminders", func(rr chi.Router) {
-				rr.Get("/", reminderHandler.HandleListReminders)
-				rr.Delete("/{reminderId}", reminderHandler.HandleDeleteReminder)
-			})
-			authed.Route("/people", func(pr chi.Router) {
-				pr.Get("/", peopleHandler.HandleList)
-				pr.Post("/", peopleHandler.HandleCreate)
-				pr.Patch("/{personId}", peopleHandler.HandleUpdate)
-				pr.Delete("/{personId}", peopleHandler.HandleDelete)
-				pr.Get("/{personId}/summary", peopleHandler.HandleGetSummary)
-				pr.Post("/{personId}/merge", peopleHandler.HandleMerge)
-			})
-			authed.Route("/ai", func(air chi.Router) {
-				air.Get("/providers", aiHandler.HandleListProviders)
-				air.Put("/providers/{capability}", aiHandler.HandleUpsertProvider)
-				air.Post("/providers/{capability}/test", aiHandler.HandleTestProvider)
-				air.Post("/query", aiHandler.HandleNLQuery)
-			})
-			authed.Route("/captures", func(cr chi.Router) {
-				cr.Get("/", aiHandler.HandleListCaptures)
-				cr.Post("/text", aiHandler.HandleCreateTextCapture)
-				cr.Post("/voice", aiHandler.HandleCreateVoiceCapture)
-				cr.Post("/image", aiHandler.HandleCreateImageCapture)
-				cr.Post("/update", aiHandler.HandleCreateUpdateCapture)
-				cr.Get("/{captureId}", aiHandler.HandleGetCapture)
-				cr.Get("/{captureId}/audio", aiHandler.HandleGetCaptureAudio)
-				cr.Get("/{captureId}/image", aiHandler.HandleGetCaptureImage)
-				cr.Post("/{captureId}/confirm", aiHandler.HandleConfirmCapture)
-				cr.Post("/{captureId}/confirm-update", aiHandler.HandleConfirmUpdateCapture)
-				cr.Post("/{captureId}/discard", aiHandler.HandleDiscardCapture)
+
+			// Authenticated project & item endpoints
+			rest.Group(func(authed chi.Router) {
+				authed.Use(auth.RequireAuth(deps.Auth))
+				authed.Route("/projects", func(pr chi.Router) {
+					pr.Get("/", projectHandler.HandleList)
+					pr.Post("/", projectHandler.HandleCreate)
+					pr.Post("/join", projectHandler.HandleJoin)
+					pr.Get("/{projectId}", projectHandler.HandleGet)
+					pr.Patch("/{projectId}", projectHandler.HandleUpdate)
+					pr.Delete("/{projectId}", projectHandler.HandleDelete)
+					pr.Post("/{projectId}/invite-code/rotate", projectHandler.HandleRotateInviteCode)
+					pr.Patch("/{projectId}/mute", projectHandler.HandleSetMute)
+					pr.Delete("/{projectId}/members/{userId}", projectHandler.HandleRemoveMember)
+				})
+				authed.Route("/items", func(ir chi.Router) {
+					ir.Get("/", itemHandler.HandleList)
+					ir.Post("/", itemHandler.HandleCreate)
+					ir.Post("/batch", itemHandler.HandleBatch)
+					ir.Get("/{itemId}", itemHandler.HandleGet)
+					ir.Patch("/{itemId}", itemHandler.HandleUpdate)
+					ir.Delete("/{itemId}", itemHandler.HandleDelete)
+					ir.Post("/{itemId}/reschedule", itemHandler.HandleReschedule)
+					ir.Get("/{itemId}/reminders", reminderHandler.HandleListItemReminders)
+					ir.Post("/{itemId}/reminders", reminderHandler.HandleCreateItemReminder)
+					ir.Put("/{itemId}/people", peopleHandler.HandleSetItemPeople)
+					ir.Post("/{itemId}/comments", itemHandler.HandleCreateComment)
+					ir.Delete("/{itemId}/comments/{commentId}", itemHandler.HandleDeleteComment)
+				})
+				authed.Route("/dependencies", func(dr chi.Router) {
+					dr.Get("/", itemHandler.HandleListDependencies)
+					dr.Post("/", itemHandler.HandleCreateDependency)
+					dr.Delete("/{dependencyId}", itemHandler.HandleDeleteDependency)
+				})
+				authed.Route("/notification-channels", func(nc chi.Router) {
+					nc.Get("/", reminderHandler.HandleListChannels)
+					nc.Post("/", reminderHandler.HandleCreateChannel)
+					nc.Patch("/{channelId}", reminderHandler.HandleUpdateChannel)
+					nc.Delete("/{channelId}", reminderHandler.HandleDeleteChannel)
+					nc.Post("/{channelId}/test", reminderHandler.HandleTestChannel)
+				})
+				authed.Route("/reminders", func(rr chi.Router) {
+					rr.Get("/", reminderHandler.HandleListReminders)
+					rr.Delete("/{reminderId}", reminderHandler.HandleDeleteReminder)
+				})
+				authed.Route("/people", func(pr chi.Router) {
+					pr.Get("/", peopleHandler.HandleList)
+					pr.Post("/", peopleHandler.HandleCreate)
+					pr.Patch("/{personId}", peopleHandler.HandleUpdate)
+					pr.Delete("/{personId}", peopleHandler.HandleDelete)
+					pr.Get("/{personId}/summary", peopleHandler.HandleGetSummary)
+					pr.Post("/{personId}/merge", peopleHandler.HandleMerge)
+				})
+				authed.Route("/ai", func(air chi.Router) {
+					air.Get("/providers", aiHandler.HandleListProviders)
+					air.Put("/providers/{capability}", aiHandler.HandleUpsertProvider)
+					air.Post("/providers/{capability}/test", aiHandler.HandleTestProvider)
+					air.Post("/query", aiHandler.HandleNLQuery)
+				})
+				authed.Route("/captures", func(cr chi.Router) {
+					cr.Get("/", aiHandler.HandleListCaptures)
+					cr.Post("/text", aiHandler.HandleCreateTextCapture)
+					cr.Post("/voice", aiHandler.HandleCreateVoiceCapture)
+					cr.Post("/image", aiHandler.HandleCreateImageCapture)
+					cr.Post("/update", aiHandler.HandleCreateUpdateCapture)
+					cr.Get("/{captureId}", aiHandler.HandleGetCapture)
+					cr.Get("/{captureId}/audio", aiHandler.HandleGetCaptureAudio)
+					cr.Get("/{captureId}/image", aiHandler.HandleGetCaptureImage)
+					cr.Post("/{captureId}/confirm", aiHandler.HandleConfirmCapture)
+					cr.Post("/{captureId}/confirm-update", aiHandler.HandleConfirmUpdateCapture)
+					cr.Post("/{captureId}/discard", aiHandler.HandleDiscardCapture)
+				})
 			})
 		})
 

@@ -614,8 +614,20 @@ func (s *Service) Reschedule(ctx context.Context, userID, itemID uuid.UUID, inpu
 		return RescheduleResult{}, fmt.Errorf("commit reschedule tx: %w", err)
 	}
 
+	rescheduled := mapGetRowToItem(updatedRow)
+	id := rescheduled.ID
+	s.emitEvent(ctx, DomainEvent{
+		Type:         "item.rescheduled",
+		ProjectID:    rescheduled.ProjectID,
+		IsShared:     rescheduled.Project.IsShared,
+		ItemID:       &id,
+		ActorID:      userID,
+		Summary:      fmt.Sprintf("调整了「%s」的排期", rescheduled.Title),
+		NotifyCollab: true,
+	})
+
 	return RescheduleResult{
-		Item:     mapGetRowToItem(updatedRow),
+		Item:     rescheduled,
 		DryRun:   false,
 		Cascaded: cascaded,
 	}, nil

@@ -18,8 +18,10 @@ import (
 	"github.com/cuihe500/time-viewer/server/internal/item"
 	"github.com/cuihe500/time-viewer/server/internal/people"
 	"github.com/cuihe500/time-viewer/server/internal/project"
+	"github.com/cuihe500/time-viewer/server/internal/realtime"
 	"github.com/cuihe500/time-viewer/server/internal/reminder"
 	"github.com/cuihe500/time-viewer/server/internal/webui"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -71,6 +73,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		aiSvc       *ai.Service
 		reminderSvc *reminder.Service
 		peopleSvc   *people.Service
+		realtimeHub = realtime.NewHub()
 	)
 	if pool != nil {
 		pinger = pool
@@ -110,6 +113,37 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			Logger:    logger,
 		})
 		peopleSvc = people.NewService(pool, itemSvc)
+
+		itemSvc.SetEventHook(func(evCtx context.Context, ev item.DomainEvent) {
+			actorID := ev.ActorID
+			realtimeHub.PublishProjectEvent(evCtx, pool, ev.ProjectID, realtime.Event{
+				Type:      ev.Type,
+				ItemID:    ev.ItemID,
+				ActorID:   &actorID,
+				ActorName: ev.ActorName,
+				Summary:   ev.Summary,
+			})
+			if ev.IsShared && ev.NotifyCollab && ev.ItemID != nil && ev.ActorID != uuid.Nil {
+				msg := ev.Summary
+				if ev.ActorName != "" {
+					msg = ev.ActorName + " " + ev.Summary
+				}
+				go func(aid, pid, iid uuid.UUID, m string) {
+					nCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					reminderSvc.NotifyCollaborators(nCtx, aid, pid, iid, m)
+				}(ev.ActorID, ev.ProjectID, *ev.ItemID, msg)
+			}
+		})
+		projectSvc.SetEventHook(func(evCtx context.Context, ev project.DomainEvent) {
+			actorID := ev.ActorID
+			realtimeHub.PublishProjectEvent(evCtx, pool, ev.ProjectID, realtime.Event{
+				Type:      ev.Type,
+				ActorID:   &actorID,
+				ActorName: ev.ActorName,
+				Summary:   ev.Summary,
+			})
+		})
 	}
 
 	router := httpx.NewRouter(httpx.RouterDeps{
@@ -121,6 +155,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		AI:         aiSvc,
 		Reminder:   reminderSvc,
 		People:     peopleSvc,
+		Realtime:   realtimeHub,
 		WebHandler: webui.Handler(),
 	})
 

@@ -797,6 +797,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/events/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 建立 SSE 长连接，实时接收当前用户及共同项目变更事件（含 25s 心跳） */
+        get: operations["streamRealtimeEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/captures/{captureId}/confirm-update": {
         parameters: {
             query?: never;
@@ -1352,6 +1369,21 @@ export interface components {
             answer: string;
             filter_summary: string;
             items: components["schemas"]["Item"][];
+        };
+        RealtimeEvent: {
+            id: string;
+            /** @enum {string} */
+            type: "connected" | "item.created" | "item.updated" | "item.deleted" | "item.rescheduled" | "comment.created" | "dependency.changed" | "project.updated" | "project.member_joined";
+            /** Format: uuid */
+            project_id?: string;
+            /** Format: uuid */
+            item_id?: string;
+            /** Format: uuid */
+            actor_id?: string;
+            actor_name?: string;
+            summary?: string;
+            /** Format: date-time */
+            occurred_at: string;
         };
         CaptureListResponse: {
             captures: components["schemas"]["Capture"][];
@@ -4072,6 +4104,35 @@ export interface operations {
             };
             /** @description 未配置 LLM 或解析失败 */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    streamRealtimeEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description text/event-stream 事件流 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description 未登录 */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

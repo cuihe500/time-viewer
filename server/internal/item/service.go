@@ -14,10 +14,23 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// DomainEvent describes a workspace item mutation for real-time SSE and collaborator notifications.
+type DomainEvent struct {
+	Type         string
+	ProjectID    uuid.UUID
+	IsShared     bool
+	ItemID       *uuid.UUID
+	ActorID      uuid.UUID
+	ActorName    string
+	Summary      string
+	NotifyCollab bool
+}
+
 // Service manages unified items, subtasks, batch operations, and lightweight comments.
 type Service struct {
-	pool    *pgxpool.Pool
-	queries *sqlcgen.Queries
+	pool      *pgxpool.Pool
+	queries   *sqlcgen.Queries
+	eventHook func(ctx context.Context, ev DomainEvent)
 }
 
 // NewService creates a new item Service.
@@ -30,6 +43,24 @@ func NewService(pool *pgxpool.Pool) *Service {
 		pool:    pool,
 		queries: q,
 	}
+}
+
+// SetEventHook registers a listener invoked after committed item/comment/dependency mutations.
+func (s *Service) SetEventHook(fn func(ctx context.Context, ev DomainEvent)) {
+	s.eventHook = fn
+}
+
+func (s *Service) emitEvent(ctx context.Context, ev DomainEvent) {
+	if s.eventHook == nil || ev.ProjectID == uuid.Nil {
+		return
+	}
+	if strings.TrimSpace(ev.ActorName) == "" && s.pool != nil && ev.ActorID != uuid.Nil {
+		var name string
+		if err := s.pool.QueryRow(ctx, `SELECT COALESCE(NULLIF(display_name, ''), username) FROM users WHERE id = $1`, ev.ActorID).Scan(&name); err == nil {
+			ev.ActorName = name
+		}
+	}
+	s.eventHook(ctx, ev)
 }
 
 // List returns visible items for userID matching filter criteria.
@@ -262,7 +293,21 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, input CreateInpu
 	if s.pool == nil {
 		return Item{}, fmt.Errorf("database not configured")
 	}
-	return s.createWithQueries(ctx, s.queries, userID, input)
+	created, err := s.createWithQueries(ctx, s.queries, userID, input)
+	if err == nil {
+		id := created.ID
+		s.emitEvent(ctx, DomainEvent{
+			Type:         "item.created",
+			ProjectID:    created.ProjectID,
+			IsShared:     created.Project.IsShared,
+			ItemID:       &id,
+			ActorID:      userID,
+			ActorName:    created.Creator.DisplayName,
+			Summary:      fmt.Sprintf("新增了「%s」", created.Title),
+			NotifyCollab: true,
+		})
+	}
+	return created, err
 }
 
 // CreateWithTx inserts a new item or subtask inside an existing transaction (used by AI capture confirmation).
@@ -462,6 +507,16 @@ func (s *Service) Update(ctx context.Context, userID, itemID uuid.UUID, input Up
 	if err := tx.Commit(ctx); err != nil {
 		return Item{}, fmt.Errorf("commit update item tx: %w", err)
 	}
+	id := updated.ID
+	s.emitEvent(ctx, DomainEvent{
+		Type:         "item.updated",
+		ProjectID:    updated.ProjectID,
+		IsShared:     updated.Project.IsShared,
+		ItemID:       &id,
+		ActorID:      userID,
+		Summary:      fmt.Sprintf("更新了「%s」", updated.Title),
+		NotifyCollab: true,
+	})
 	return updated, nil
 }
 
@@ -479,6 +534,17 @@ func (s *Service) Delete(ctx context.Context, userID, itemID uuid.UUID) error {
 		return fmt.Errorf("database not configured")
 	}
 
+	existing, getErr := s.queries.GetItemForUser(ctx, sqlcgen.GetItemForUserParams{
+		ID:     itemID,
+		UserID: userID,
+	})
+	if getErr != nil {
+		if errors.Is(getErr, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("lookup item before delete: %w", getErr)
+	}
+
 	rows, err := s.queries.DeleteItemForUser(ctx, sqlcgen.DeleteItemForUserParams{
 		ID:     itemID,
 		UserID: userID,
@@ -489,6 +555,15 @@ func (s *Service) Delete(ctx context.Context, userID, itemID uuid.UUID) error {
 	if rows == 0 {
 		return ErrNotFound
 	}
+	id := itemID
+	s.emitEvent(ctx, DomainEvent{
+		Type:      "item.deleted",
+		ProjectID: existing.ProjectID,
+		IsShared:  existing.ProjectIsShared,
+		ItemID:    &id,
+		ActorID:   userID,
+		Summary:   fmt.Sprintf("删除了「%s」", existing.Title),
+	})
 	return nil
 }
 
@@ -584,10 +659,11 @@ func (s *Service) CreateComment(ctx context.Context, userID, itemID uuid.UUID, r
 	}
 
 	// Strict space isolation check
-	if _, err := s.queries.GetItemForUser(ctx, sqlcgen.GetItemForUserParams{
+	targetItem, err := s.queries.GetItemForUser(ctx, sqlcgen.GetItemForUserParams{
 		ID:     itemID,
 		UserID: userID,
-	}); err != nil {
+	})
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Comment{}, ErrNotFound
 		}
@@ -612,6 +688,17 @@ func (s *Service) CreateComment(ctx context.Context, userID, itemID uuid.UUID, r
 	}
 	for _, c := range comments {
 		if c.ID == created.ID {
+			id := itemID
+			s.emitEvent(ctx, DomainEvent{
+				Type:         "comment.created",
+				ProjectID:    targetItem.ProjectID,
+				IsShared:     targetItem.ProjectIsShared,
+				ItemID:       &id,
+				ActorID:      userID,
+				ActorName:    c.AuthorDisplayName,
+				Summary:      fmt.Sprintf("评论了「%s」：%s", targetItem.Title, content),
+				NotifyCollab: true,
+			})
 			return Comment{
 				ID:     c.ID,
 				ItemID: c.ItemID,

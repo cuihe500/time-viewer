@@ -1860,6 +1860,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /events/stream:
+    get:
+      tags: [Realtime]
+      operationId: streamRealtimeEvents
+      summary: 建立 SSE 长连接，实时接收当前用户及共同项目变更事件（含 25s 心跳）
+      responses:
+        '200':
+          description: text/event-stream 事件流
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /captures/{captureId}/confirm-update:
     parameters:
       - $ref: '#/components/parameters/CaptureId'
@@ -3203,6 +3222,42 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Item'
+
+    RealtimeEvent:
+      type: object
+      additionalProperties: false
+      required: [id, type, occurred_at]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum:
+            - connected
+            - item.created
+            - item.updated
+            - item.deleted
+            - item.rescheduled
+            - comment.created
+            - dependency.changed
+            - project.updated
+            - project.member_joined
+        project_id:
+          type: string
+          format: uuid
+        item_id:
+          type: string
+          format: uuid
+        actor_id:
+          type: string
+          format: uuid
+        actor_name:
+          type: string
+        summary:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
 
     CaptureListResponse:
       type: object

@@ -73,10 +73,20 @@ type UpdateInput struct {
 	Icon  *string `json:"icon"`
 }
 
+// DomainEvent describes a project metadata or membership change for SSE broadcast.
+type DomainEvent struct {
+	Type      string
+	ProjectID uuid.UUID
+	ActorID   uuid.UUID
+	ActorName string
+	Summary   string
+}
+
 // Service manages personal spaces and shared projects with strict membership isolation.
 type Service struct {
-	pool    *pgxpool.Pool
-	queries *sqlcgen.Queries
+	pool      *pgxpool.Pool
+	queries   *sqlcgen.Queries
+	eventHook func(ctx context.Context, ev DomainEvent)
 }
 
 // NewService creates a new project Service.
@@ -89,6 +99,24 @@ func NewService(pool *pgxpool.Pool) *Service {
 		pool:    pool,
 		queries: q,
 	}
+}
+
+// SetEventHook registers a listener invoked after committed project updates or joins.
+func (s *Service) SetEventHook(fn func(ctx context.Context, ev DomainEvent)) {
+	s.eventHook = fn
+}
+
+func (s *Service) emitEvent(ctx context.Context, ev DomainEvent) {
+	if s.eventHook == nil || ev.ProjectID == uuid.Nil {
+		return
+	}
+	if strings.TrimSpace(ev.ActorName) == "" && s.pool != nil && ev.ActorID != uuid.Nil {
+		var name string
+		if err := s.pool.QueryRow(ctx, `SELECT COALESCE(NULLIF(display_name, ''), username) FROM users WHERE id = $1`, ev.ActorID).Scan(&name); err == nil {
+			ev.ActorName = name
+		}
+	}
+	s.eventHook(ctx, ev)
 }
 
 // List returns all personal and shared projects visible to userID.
@@ -344,7 +372,16 @@ func (s *Service) Update(ctx context.Context, userID, projectID uuid.UUID, input
 		return Project{}, fmt.Errorf("update project: %w", err)
 	}
 
-	return s.Get(ctx, userID, projectID)
+	updated, err := s.Get(ctx, userID, projectID)
+	if err == nil {
+		s.emitEvent(ctx, DomainEvent{
+			Type:      "project.updated",
+			ProjectID: updated.ID,
+			ActorID:   userID,
+			Summary:   fmt.Sprintf("更新了项目「%s」设置", updated.Name),
+		})
+	}
+	return updated, err
 }
 
 // Delete removes a non-default project (owner only).
@@ -454,7 +491,16 @@ func (s *Service) JoinByInviteCode(ctx context.Context, userID uuid.UUID, rawCod
 		return Project{}, fmt.Errorf("join project as editor: %w", err)
 	}
 
-	return s.Get(ctx, userID, proj.ID)
+	joined, err := s.Get(ctx, userID, proj.ID)
+	if err == nil {
+		s.emitEvent(ctx, DomainEvent{
+			Type:      "project.member_joined",
+			ProjectID: joined.ID,
+			ActorID:   userID,
+			Summary:   fmt.Sprintf("加入了共同项目「%s」", joined.Name),
+		})
+	}
+	return joined, err
 }
 
 // RemoveMember allows an owner to remove another member or an editor to leave the project.

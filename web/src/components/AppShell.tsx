@@ -1,4 +1,5 @@
 import {
+  LayoutGrid,
   Mic,
   Moon,
   PanelLeftClose,
@@ -6,6 +7,8 @@ import {
   Plus,
   Sparkles,
   Sun,
+  WifiOff,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { User } from "@/api/auth";
@@ -14,6 +17,7 @@ import { type Project, useProjectsQuery } from "@/api/projects";
 import { AICaptureModal } from "@/components/AICaptureModal";
 import { AIProviderSettingsModal } from "@/components/AIProviderSettingsModal";
 import { ItemDetailDrawer } from "@/components/ItemDetailDrawer";
+import { MobileMoreSheet } from "@/components/MobileMoreSheet";
 import { NotificationCenterPopover } from "@/components/NotificationCenterPopover";
 import { NotificationChannelsModal } from "@/components/NotificationChannelsModal";
 import { ProjectDetailModal } from "@/components/ProjectDetailModal";
@@ -22,6 +26,8 @@ import { QuickCreateItemModal } from "@/components/QuickCreateItemModal";
 import { SidebarProjects } from "@/components/SidebarProjects";
 import { UserMenuModal } from "@/components/UserMenuModal";
 import { Button } from "@/components/ui/button";
+import { usePWAInstall } from "@/hooks/usePWAInstall";
+import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { cn } from "@/lib/utils";
 import { type SpaceScope, useAppStore } from "@/stores/appStore";
 import { VIEW_REGISTRY, getViewDefinition } from "@/views/registry";
@@ -64,12 +70,15 @@ export function AppShell({ user }: { user: User }) {
   const health = useHealthQuery();
   const projectsQuery = useProjectsQuery(true);
   const projects = projectsQuery.data ?? [];
+  const realtime = useRealtimeSync(user.id);
+  const pwa = usePWAInstall();
 
   const [createModalShared, setCreateModalShared] = useState<boolean | null>(null);
   const [joinModalOpen, setJoinModalOpen] = useState(false);
   const [detailProjectId, setDetailProjectId] = useState<string | null>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [channelsModalOpen, setChannelsModalOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const detailProject = projects.find((p) => p.id === detailProjectId) ?? null;
   const activeProject =
@@ -80,19 +89,27 @@ export function AppShell({ user }: { user: User }) {
   const currentView = getViewDefinition(activeView);
   const ActiveViewComponent = currentView.component;
 
-  const healthLabel = health.isLoading
-    ? "连接中..."
-    : health.isError
-      ? "后端离线"
-      : health.data?.database === "connected"
-        ? "在线 · PG 已连接"
-        : "在线 · 开发模式";
+  const healthLabel =
+    pwa.isOffline || realtime.status === "offline"
+      ? "离线模式"
+      : health.isError
+        ? "后端离线"
+        : realtime.status === "live"
+          ? "实时同步"
+          : realtime.status === "reconnecting"
+            ? "重连中..."
+            : health.data?.database === "connected"
+              ? "在线 · PG 已连接"
+              : "连接中...";
 
-  const healthDotColor = health.isError
-    ? "bg-rose-400"
-    : health.data?.database === "connected"
-      ? "bg-emerald-500"
-      : "bg-amber-400";
+  const healthDotColor =
+    pwa.isOffline || realtime.status === "offline"
+      ? "bg-stone-400"
+      : health.isError
+        ? "bg-rose-400"
+        : realtime.status === "live"
+          ? "bg-emerald-500 animate-pulse"
+          : "bg-amber-400";
 
   const handleSelectProject = (project: Project) => {
     setSpaceScope({
@@ -233,6 +250,14 @@ export function AppShell({ user }: { user: User }) {
         </div>
       </header>
 
+      {/* 离线提示条 */}
+      {pwa.isOffline && (
+        <div className="flex items-center justify-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+          <WifiOff className="h-3.5 w-3.5" />
+          <span>当前处于离线状态，已缓存最近加载的视图；网络恢复后将自动重新同步。</span>
+        </div>
+      )}
+
       {/* 主体：桌面端可折叠左栏 + 单焦点主画布 */}
       <div className="flex min-h-0 flex-1">
         <aside
@@ -284,12 +309,49 @@ export function AppShell({ user }: { user: User }) {
         </main>
       </div>
 
-      {/* 移动端底部精简 4 Tab 导航 */}
+      {/* 共同项目协作者实时变更 Toast */}
+      {realtime.toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed right-4 bottom-20 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-[var(--tv-primary)]/30 bg-[var(--tv-surface)] px-4 py-3 shadow-lg md:bottom-5"
+        >
+          <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+          <div className="min-w-0 flex-1 text-xs">
+            <p className="font-semibold text-[var(--tv-text)]">{realtime.toast.actorName} 刚刚同步了协作变更</p>
+            <p className="truncate text-[var(--tv-text-muted)]">{realtime.toast.summary}</p>
+          </div>
+          {realtime.toast.itemId && (
+            <Button
+              type="button"
+              size="sm"
+              variant="subtle"
+              onClick={() => {
+                const targetId = realtime.toast?.itemId;
+                realtime.dismissToast();
+                if (targetId) setSelectedItemId(targetId);
+              }}
+            >
+              查看
+            </Button>
+          )}
+          <button
+            type="button"
+            onClick={realtime.dismissToast}
+            className="cursor-pointer rounded-lg p-1 text-[var(--tv-text-subtle)] hover:text-[var(--tv-text)]"
+            aria-label="关闭同步提示"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* 移动端底部精简 4 槽导航：今日 | 时间轴 | + AI 速记 | 更多 */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-20 flex h-15 items-center justify-around border-t border-[var(--tv-border)] bg-[var(--tv-surface)]/95 px-2 backdrop-blur-md md:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 flex h-16 items-center justify-around border-t border-[var(--tv-border)] bg-[var(--tv-surface)]/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
         aria-label="移动端视图切换"
       >
-        {(["today", "gantt", "list", "people"] as const).map((viewId) => {
+        {(["today", "gantt"] as const).map((viewId) => {
           const view = getViewDefinition(viewId);
           const Icon = view.icon;
           const isActive = activeView === viewId;
@@ -299,7 +361,7 @@ export function AppShell({ user }: { user: User }) {
               type="button"
               onClick={() => setActiveView(view.id)}
               className={cn(
-                "flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[11px] font-medium transition-colors",
+                "flex min-w-14 cursor-pointer flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[11px] font-medium transition-colors",
                 isActive ? "text-[var(--tv-primary)]" : "text-[var(--tv-text-muted)]",
               )}
             >
@@ -308,7 +370,50 @@ export function AppShell({ user }: { user: User }) {
             </button>
           );
         })}
+
+        <button
+          type="button"
+          onClick={() => setAICaptureOpen(true)}
+          className="flex cursor-pointer items-center gap-1.5 rounded-full bg-[var(--tv-primary)] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-transform active:scale-95"
+          aria-label="打开 AI 智能速记"
+        >
+          <Sparkles className="h-4 w-4" />
+          <span>+ AI 速记</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMobileMoreOpen(true)}
+          className={cn(
+            "flex min-w-14 cursor-pointer flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[11px] font-medium transition-colors",
+            activeView !== "today" && activeView !== "gantt"
+              ? "text-[var(--tv-primary)]"
+              : "text-[var(--tv-text-muted)]",
+          )}
+          aria-label="打开更多视图菜单"
+        >
+          <LayoutGrid className="h-4 w-4" />
+          <span>更多</span>
+        </button>
       </nav>
+
+      {mobileMoreOpen && (
+        <MobileMoreSheet
+          activeView={activeView}
+          spaceScope={spaceScope}
+          projects={projects}
+          canInstallPWA={pwa.canInstall}
+          onSelectView={setActiveView}
+          onSelectScope={setSpaceScope}
+          onSelectProject={handleSelectProject}
+          onOpenQuickCreate={() => setQuickCreateOpen(true)}
+          onOpenAISettings={() => setAISettingsOpen(true)}
+          onOpenNotificationSettings={() => setChannelsModalOpen(true)}
+          onOpenJoinProject={() => setJoinModalOpen(true)}
+          onInstallPWA={() => void pwa.promptInstall()}
+          onClose={() => setMobileMoreOpen(false)}
+        />
+      )}
 
       {createModalShared !== null && (
         <CreateProjectModal
