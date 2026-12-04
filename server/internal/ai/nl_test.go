@@ -221,3 +221,25 @@ func TestFilterItemsForNLQuery(t *testing.T) {
 		t.Fatalf("unexpected filter summary")
 	}
 }
+
+func TestParseCapturePreviewResilientTitleAliasAndThinkBlock(t *testing.T) {
+	projID := uuid.New()
+	dctx := DecompositionContext{
+		Now:              time.Date(2026, 12, 4, 11, 0, 0, 0, resolveLocation("Asia/Shanghai")),
+		Timezone:         "Asia/Shanghai",
+		CurrentUserID:    uuid.New(),
+		CurrentUserName:  "林浅",
+		DefaultProjectID: projID,
+		Projects:         []ContextProject{{ID: projID, Name: "个人空间", IsDefault: true}},
+	}
+	raw := `<think>分析高铁票 {draft: 1}</think>
+{"summary":"识别到1条高铁行程","items":[{"type":"event","summary":"乘坐 G7311 高铁上海虹桥→杭州东","start_at":"2026-12-06T09:30:00+08:00","due_at":"2026-12-06T10:25:00+08:00"}]}`
+
+	preview, err := ParseAndSanitizeCapturePreview(raw, dctx)
+	if err != nil {
+		t.Fatalf("ParseAndSanitizeCapturePreview failed: %v", err)
+	}
+	if len(preview.Items) != 1 || !strings.Contains(preview.Items[0].Title, "G7311") {
+		t.Fatalf("expected title fallback from summary, got %#v", preview.Items)
+	}
+}

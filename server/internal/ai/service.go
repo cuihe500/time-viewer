@@ -615,10 +615,11 @@ func (s *Service) runDecompositionAndPersist(
 ) (Capture, error) {
 	decompInput := chooseDecompositionInput(rawText, transcriptText)
 	if imageDataURL != "" {
+		vlmInstr := "请仔细识别附带图片（可能是聊天截图、订单车票、海报或便签）中的所有可行动事项、日程时间、人物与地点，严格只输出纯 JSON 对象：顶层包含 intent、summary、items 数组，每条 item 必须使用字段 title（标题）、type、description、priority、suggested_project_id、visibility_hint、time_precision、start_at、due_at、waiting_for、tags。"
 		if strings.TrimSpace(decompInput) != "" {
-			decompInput = "请仔细识别附带图片（可能是聊天截图、订单车票、海报或便签）中的所有可行动事项、日程时间、人物与地点，并结合用户补充说明拆解为结构化事项。\n用户补充说明：" + decompInput
+			decompInput = vlmInstr + "\n用户补充说明：" + decompInput
 		} else {
-			decompInput = "请仔细识别附带图片（可能是聊天截图、订单车票、海报或便签）中的所有可行动事项、日程时间、人物与地点，拆解为结构化事项 JSON。"
+			decompInput = vlmInstr
 		}
 	}
 	chatResp, llmErr := llm.ChatStructured(ctx, ChatRequest{

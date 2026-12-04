@@ -21,6 +21,8 @@ type rawPreviewItem struct {
 	TempID             string   `json:"temp_id"`
 	Type               string   `json:"type"`
 	Title              string   `json:"title"`
+	Summary            string   `json:"summary"`
+	Name               string   `json:"name"`
 	Description        string   `json:"description"`
 	Priority           *int     `json:"priority"`
 	SuggestedProjectID *string  `json:"suggested_project_id"`
@@ -114,7 +116,14 @@ func ParseAndSanitizeCapturePreview(raw string, dctx DecompositionContext) (*Cap
 		if len(sanitized) >= MaxPreviewItems {
 			break
 		}
-		title := truncateRunes(strings.TrimSpace(rawItem.Title), 200)
+		rawTitle := strings.TrimSpace(rawItem.Title)
+		if rawTitle == "" {
+			rawTitle = strings.TrimSpace(rawItem.Summary)
+		}
+		if rawTitle == "" {
+			rawTitle = strings.TrimSpace(rawItem.Name)
+		}
+		title := truncateRunes(rawTitle, 200)
 		if title == "" {
 			continue
 		}
@@ -229,6 +238,13 @@ func extractJSONObject(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", fmt.Errorf("empty model response")
+	}
+	// Strip <think>...</think> reasoning blocks if a reasoning/VLM model emitted them.
+	if endThink := strings.Index(trimmed, "</think>"); endThink >= 0 {
+		after := strings.TrimSpace(trimmed[endThink+len("</think>"):])
+		if after != "" {
+			trimmed = after
+		}
 	}
 	if json.Valid([]byte(trimmed)) && strings.HasPrefix(trimmed, "{") {
 		return trimmed, nil
