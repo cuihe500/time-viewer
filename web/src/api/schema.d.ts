@@ -649,6 +649,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取当前用户维护的人物档案及待跟进聚合计数（严格个人隐私隔离） */
+        get: operations["listPeople"];
+        put?: never;
+        /** 新建人物档案（含关系与别名） */
+        post: operations["createPerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{personId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除人物档案 */
+        delete: operations["deletePerson"];
+        options?: never;
+        head?: never;
+        /** 编辑人物信息、别名或关联系统用户 */
+        patch: operations["updatePerson"];
+        trace?: never;
+    };
+    "/people/{personId}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        /** 获取人物四维跟进聚合视图（等待对方 / 我的承诺 / 共同推进 / 历史备忘） */
+        get: operations["getPersonSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{personId}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 将另一个重复人物作为别名合并入当前目标人物，并迁移所有事项关联 */
+        post: operations["mergePerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/{itemId}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** 设置当前用户在指定事项上关联的人物及角色列表 */
+        put: operations["setItemPeople"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -871,6 +966,7 @@ export interface components {
             comments: components["schemas"]["ItemComment"][];
             dependencies_in: components["schemas"]["ItemDependency"][];
             dependencies_out: components["schemas"]["ItemDependency"][];
+            people?: components["schemas"]["ItemPersonLink"][];
             source_capture?: components["schemas"]["SourceCapture"] | null;
         };
         /** @enum {string} */
@@ -1271,6 +1367,78 @@ export interface components {
             remind_at: string;
             trigger_type?: components["schemas"]["ReminderTriggerType"];
             message?: string;
+        };
+        /** @enum {string} */
+        ItemPersonRole: "assignee" | "waiting_for" | "promised_to" | "participant";
+        ItemPersonLink: {
+            /** Format: uuid */
+            person_id: string;
+            name: string;
+            relation: string;
+            avatar_color: string;
+            role: components["schemas"]["ItemPersonRole"];
+        };
+        Person: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            linked_user_id?: string | null;
+            linked_username?: string;
+            linked_display_name?: string;
+            name: string;
+            aliases: string[];
+            relation: string;
+            avatar_color: string;
+            notes: string;
+            waiting_count: number;
+            promised_count: number;
+            total_linked_count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PersonListResponse: {
+            people: components["schemas"]["Person"][];
+        };
+        CreatePersonRequest: {
+            name: string;
+            aliases?: string[];
+            relation?: string;
+            avatar_color?: string;
+            notes?: string;
+            /** Format: uuid */
+            linked_user_id?: string | null;
+        };
+        UpdatePersonRequest: {
+            name?: string;
+            aliases?: string[];
+            relation?: string;
+            avatar_color?: string;
+            notes?: string;
+            /** Format: uuid */
+            linked_user_id?: string | null;
+        };
+        MergePersonRequest: {
+            /** Format: uuid */
+            source_person_id: string;
+        };
+        PersonSummaryResponse: {
+            person: components["schemas"]["Person"];
+            waiting_from_them: components["schemas"]["Item"][];
+            promised_to_them: components["schemas"]["Item"][];
+            shared_items: components["schemas"]["Item"][];
+            related_memos: components["schemas"]["Item"][];
+        };
+        SetItemPeopleRequest: {
+            links: {
+                /** Format: uuid */
+                person_id: string;
+                role: components["schemas"]["ItemPersonRole"];
+            }[];
+        };
+        ItemPeopleResponse: {
+            people: components["schemas"]["ItemPersonLink"][];
         };
     };
     responses: never;
@@ -3316,6 +3484,314 @@ export interface operations {
                 };
             };
             /** @description 提醒不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 人物列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonListResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePersonRequest"];
+            };
+        };
+        responses: {
+            /** @description 人物已创建 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Person"];
+                };
+            };
+            /** @description 参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deletePerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 人物不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePersonRequest"];
+            };
+        };
+        responses: {
+            /** @description 人物已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Person"];
+                };
+            };
+            /** @description 参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 人物不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPersonSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 人物聚合详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonSummaryResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 人物不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    mergePerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergePersonRequest"];
+            };
+        };
+        responses: {
+            /** @description 合并后的目标人物 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Person"];
+                };
+            };
+            /** @description 参数非法（如自合并） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 目标或源人物不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setItemPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetItemPeopleRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的人物关联列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemPeopleResponse"];
+                };
+            };
+            /** @description 参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 事项或人物不存在或无访问权限 */
             404: {
                 headers: {
                     [name: string]: unknown;

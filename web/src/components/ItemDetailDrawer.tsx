@@ -11,6 +11,7 @@ import { ItemCheckButton, ItemStarButton, ItemTypeBadge } from "@/components/Ite
 import { ItemCommentsSection } from "@/components/ItemCommentsSection";
 import { ItemDependenciesSection } from "@/components/ItemDependenciesSection";
 import { ItemDetailFields } from "@/components/ItemDetailFields";
+import { ItemPeopleSection } from "@/components/ItemPeopleSection";
 import { ItemRemindersSection } from "@/components/ItemRemindersSection";
 import { ItemSourceCaptureSection } from "@/components/ItemSourceCaptureSection";
 import { ItemSubtasksSection } from "@/components/ItemSubtasksSection";
@@ -161,6 +162,8 @@ export function ItemDetailDrawer({
                   subtasks={item.subtasks}
                 />
               )}
+
+              <ItemPeopleSection itemId={item.id} peopleLinks={item.people ?? []} />
 
               <ItemRemindersSection item={item} />
 

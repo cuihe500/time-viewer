@@ -80,8 +80,12 @@ func BuildCaptureUserPrompt(dctx DecompositionContext, rawInput string) string {
 	))
 	sb.WriteString(fmt.Sprintf("- 当前用户：%s\n", dctx.CurrentUserName))
 	sb.WriteString(fmt.Sprintf("- 默认个人空间 ID：%s\n", dctx.DefaultProjectID.String()))
-	sb.WriteString(fmt.Sprintf("- 当前用户可见项目列表：%s\n\n", string(projJSON)))
-	sb.WriteString("【待拆解原始输入】\n")
+	sb.WriteString(fmt.Sprintf("- 当前用户可见项目列表：%s\n", string(projJSON)))
+	if len(dctx.People) > 0 {
+		peopleJSON, _ := json.Marshal(dctx.People)
+		sb.WriteString(fmt.Sprintf("- 当前用户常用人物及别名（提及别名时请归一化为主名称）：%s\n", string(peopleJSON)))
+	}
+	sb.WriteString("\n【待拆解原始输入】\n")
 	sb.WriteString(strings.TrimSpace(rawInput))
 	return sb.String()
 }

@@ -87,6 +87,13 @@ type ItemDependency struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
+type ItemPerson struct {
+	ItemID    uuid.UUID `json:"item_id"`
+	PersonID  uuid.UUID `json:"person_id"`
+	Role      string    `json:"role"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type NotificationChannel struct {
 	ID              uuid.UUID `json:"id"`
 	UserID          uuid.UUID `json:"user_id"`
@@ -96,6 +103,19 @@ type NotificationChannel struct {
 	Enabled         bool      `json:"enabled"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+type Person struct {
+	ID           uuid.UUID  `json:"id"`
+	OwnerID      uuid.UUID  `json:"owner_id"`
+	LinkedUserID *uuid.UUID `json:"linked_user_id"`
+	Name         string     `json:"name"`
+	Aliases      []byte     `json:"aliases"`
+	Relation     string     `json:"relation"`
+	AvatarColor  string     `json:"avatar_color"`
+	Notes        string     `json:"notes"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
 type Project struct {

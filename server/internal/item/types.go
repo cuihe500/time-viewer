@@ -138,14 +138,24 @@ type SourceCapture struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+// ItemPersonLink matches docs/openapi.yaml#/components/schemas/ItemPersonLink.
+type ItemPersonLink struct {
+	PersonID    uuid.UUID `json:"person_id"`
+	Name        string    `json:"name"`
+	Relation    string    `json:"relation"`
+	AvatarColor string    `json:"avatar_color"`
+	Role        string    `json:"role"`
+}
+
 // Detail matches docs/openapi.yaml#/components/schemas/ItemDetail.
 type Detail struct {
 	Item
-	Subtasks        []Item         `json:"subtasks"`
-	Comments        []Comment      `json:"comments"`
-	DependenciesIn  []Dependency   `json:"dependencies_in"`
-	DependenciesOut []Dependency   `json:"dependencies_out"`
-	SourceCapture   *SourceCapture `json:"source_capture"`
+	Subtasks        []Item           `json:"subtasks"`
+	Comments        []Comment        `json:"comments"`
+	DependenciesIn  []Dependency     `json:"dependencies_in"`
+	DependenciesOut []Dependency     `json:"dependencies_out"`
+	People          []ItemPersonLink `json:"people"`
+	SourceCapture   *SourceCapture   `json:"source_capture"`
 }
 
 // ListFilter represents validated query parameters for GET /api/v1/items.

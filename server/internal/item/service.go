@@ -227,12 +227,31 @@ func (s *Service) GetDetail(ctx context.Context, userID, itemID uuid.UUID) (Deta
 		}
 	}
 
+	peopleRows, err := s.queries.ListItemPeopleForOwner(ctx, sqlcgen.ListItemPeopleForOwnerParams{
+		ItemID:  itemID,
+		OwnerID: userID,
+	})
+	if err != nil {
+		return Detail{}, fmt.Errorf("list item people for user: %w", err)
+	}
+	peopleLinks := make([]ItemPersonLink, 0, len(peopleRows))
+	for _, pr := range peopleRows {
+		peopleLinks = append(peopleLinks, ItemPersonLink{
+			PersonID:    pr.PersonID,
+			Name:        pr.Name,
+			Relation:    pr.Relation,
+			AvatarColor: pr.AvatarColor,
+			Role:        pr.Role,
+		})
+	}
+
 	return Detail{
 		Item:            mapGetRowToItem(row),
 		Subtasks:        subtasks,
 		Comments:        comments,
 		DependenciesIn:  depsIn,
 		DependenciesOut: depsOut,
+		People:          peopleLinks,
 		SourceCapture:   sourceCapture,
 	}, nil
 }

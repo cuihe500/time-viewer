@@ -193,6 +193,13 @@ type ContextProject struct {
 	Members   []ContextMember `json:"members"`
 }
 
+// ContextPerson describes a known contact and aliases for the current user only.
+type ContextPerson struct {
+	Name     string   `json:"name"`
+	Aliases  []string `json:"aliases,omitempty"`
+	Relation string   `json:"relation,omitempty"`
+}
+
 // DecompositionContext holds the minimal privacy-safe context injected into the LLM prompt.
 type DecompositionContext struct {
 	Now              time.Time
@@ -201,6 +208,7 @@ type DecompositionContext struct {
 	CurrentUserName  string
 	DefaultProjectID uuid.UUID
 	Projects         []ContextProject
+	People           []ContextPerson
 }
 
 // ResolvedProviderConfig holds decrypted runtime credentials ready to build a Provider client.

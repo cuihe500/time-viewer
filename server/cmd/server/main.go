@@ -16,6 +16,7 @@ import (
 	"github.com/cuihe500/time-viewer/server/internal/db"
 	"github.com/cuihe500/time-viewer/server/internal/httpx"
 	"github.com/cuihe500/time-viewer/server/internal/item"
+	"github.com/cuihe500/time-viewer/server/internal/people"
 	"github.com/cuihe500/time-viewer/server/internal/project"
 	"github.com/cuihe500/time-viewer/server/internal/reminder"
 	"github.com/cuihe500/time-viewer/server/internal/webui"
@@ -69,6 +70,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		itemSvc     *item.Service
 		aiSvc       *ai.Service
 		reminderSvc *reminder.Service
+		peopleSvc   *people.Service
 	)
 	if pool != nil {
 		pinger = pool
@@ -107,6 +109,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			AppSecret: cfg.AppSecret,
 			Logger:    logger,
 		})
+		peopleSvc = people.NewService(pool, itemSvc)
 	}
 
 	router := httpx.NewRouter(httpx.RouterDeps{
@@ -117,6 +120,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Item:       itemSvc,
 		AI:         aiSvc,
 		Reminder:   reminderSvc,
+		People:     peopleSvc,
 		WebHandler: webui.Handler(),
 	})
 

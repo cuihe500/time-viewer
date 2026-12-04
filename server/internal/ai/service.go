@@ -702,6 +702,18 @@ func (s *Service) buildDecompositionContext(ctx context.Context, user auth.User,
 		name = user.Username
 	}
 
+	peopleRows, _ := s.queries.ListPeopleForOwner(ctx, user.ID)
+	ctxPeople := make([]ContextPerson, 0, len(peopleRows))
+	for _, pr := range peopleRows {
+		var aliases []string
+		_ = json.Unmarshal(pr.Aliases, &aliases)
+		ctxPeople = append(ctxPeople, ContextPerson{
+			Name:     pr.Name,
+			Aliases:  aliases,
+			Relation: pr.Relation,
+		})
+	}
+
 	return DecompositionContext{
 		Now:              s.clock(),
 		Timezone:         tz,
@@ -709,6 +721,7 @@ func (s *Service) buildDecompositionContext(ctx context.Context, user auth.User,
 		CurrentUserName:  name,
 		DefaultProjectID: defaultProjID,
 		Projects:         projects,
+		People:           ctxPeople,
 	}, nil
 }
 
@@ -910,6 +923,43 @@ func (s *Service) ConfirmCapture(ctx context.Context, userID, captureID uuid.UUI
 				})
 			}
 		}
+
+		// Auto-resolve and link people from waiting_for or ai_meta.people for this user.
+		if wf := strings.TrimSpace(it.WaitingFor); wf != "" {
+			if pid, pErr := resolveOrCreatePersonTx(ctx, qtx, userID, wf); pErr == nil && pid != uuid.Nil {
+				_ = qtx.UpsertItemPerson(ctx, sqlcgen.UpsertItemPersonParams{
+					ItemID:   parentCreated.ID,
+					PersonID: pid,
+					Role:     "waiting_for",
+				})
+			}
+		}
+		if rawPeople, ok := it.AIMeta["people"].([]any); ok {
+			for _, entry := range rawPeople {
+				m, ok := entry.(map[string]any)
+				if !ok {
+					continue
+				}
+				nameStr, _ := m["name"].(string)
+				roleStr, _ := m["role"].(string)
+				nameStr = strings.TrimSpace(nameStr)
+				if nameStr == "" {
+					continue
+				}
+				switch roleStr {
+				case "assignee", "waiting_for", "promised_to", "participant":
+				default:
+					roleStr = "participant"
+				}
+				if pid, pErr := resolveOrCreatePersonTx(ctx, qtx, userID, nameStr); pErr == nil && pid != uuid.Nil {
+					_ = qtx.UpsertItemPerson(ctx, sqlcgen.UpsertItemPersonParams{
+						ItemID:   parentCreated.ID,
+						PersonID: pid,
+						Role:     roleStr,
+					})
+				}
+			}
+		}
 	}
 
 	confirmedRow, err := qtx.MarkCaptureConfirmed(ctx, sqlcgen.MarkCaptureConfirmedParams{
@@ -1107,4 +1157,41 @@ func generateSilentWAV(dataBytes uint32) []byte {
 	_ = binary.Write(buf, binary.LittleEndian, dataBytes)
 	buf.Write(make([]byte, dataBytes))
 	return buf.Bytes()
+}
+
+func resolveOrCreatePersonTx(ctx context.Context, qtx *sqlcgen.Queries, ownerID uuid.UUID, rawName string) (uuid.UUID, error) {
+	name := strings.TrimSpace(rawName)
+	if name == "" || utf8.RuneCountInString(name) > 60 {
+		return uuid.Nil, nil
+	}
+	targetLower := strings.ToLower(name)
+	existing, err := qtx.ListPeopleForOwner(ctx, ownerID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	for _, p := range existing {
+		if strings.ToLower(strings.TrimSpace(p.Name)) == targetLower {
+			return p.ID, nil
+		}
+		var aliases []string
+		if json.Unmarshal(p.Aliases, &aliases) == nil {
+			for _, a := range aliases {
+				if strings.ToLower(strings.TrimSpace(a)) == targetLower {
+					return p.ID, nil
+				}
+			}
+		}
+	}
+	created, err := qtx.CreatePerson(ctx, sqlcgen.CreatePersonParams{
+		OwnerID:     ownerID,
+		Name:        name,
+		Aliases:     []byte(`[]`),
+		Relation:    "",
+		AvatarColor: "#9b88cf",
+		Notes:       "",
+	})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return created.ID, nil
 }
