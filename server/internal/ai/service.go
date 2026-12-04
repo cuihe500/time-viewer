@@ -3,10 +3,14 @@ package ai
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"net/url"
 	"os"
@@ -320,8 +324,8 @@ func (s *Service) TestProvider(ctx context.Context, userID uuid.UUID, capability
 		if capability == CapabilityVLM {
 			req = ChatRequest{
 				SystemPrompt: "You are a vision health check responder. Reply with OK.",
-				UserPrompt:   "Confirm you can receive this tiny test image by replying OK.",
-				ImageDataURL: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+				UserPrompt:   "Confirm you can receive this small test image by replying OK.",
+				ImageDataURL: "data:image/png;base64," + base64.StdEncoding.EncodeToString(generateTestPNG(32, 32)),
 				PlainText:    true,
 				Temperature:  0,
 			}
@@ -1227,6 +1231,21 @@ func generateSilentWAV(dataBytes uint32) []byte {
 	buf.WriteString("data")
 	_ = binary.Write(buf, binary.LittleEndian, dataBytes)
 	buf.Write(make([]byte, dataBytes))
+	return buf.Bytes()
+}
+
+// generateTestPNG builds a tiny valid PNG (e.g. 32x32) compatible with VLMs such as Qwen3-VL
+// that require dimensions strictly larger than 28px.
+func generateTestPNG(width, height int) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	fill := color.RGBA{R: 245, G: 240, B: 232, A: 255}
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			img.SetRGBA(x, y, fill)
+		}
+	}
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
 	return buf.Bytes()
 }
 
