@@ -188,6 +188,7 @@ func (s *Service) GetDetail(ctx context.Context, userID, itemID uuid.UUID) (Deta
 				RawText:        scRow.RawText,
 				TranscriptText: scRow.TranscriptText,
 				HasAudio:       strings.TrimSpace(scRow.AudioPath) != "",
+				HasImage:       strings.TrimSpace(scRow.ImagePath) != "",
 				CreatedAt:      scRow.CreatedAt,
 			}
 		} else if !errors.Is(scErr, pgx.ErrNoRows) {
@@ -462,6 +463,14 @@ func (s *Service) Update(ctx context.Context, userID, itemID uuid.UUID, input Up
 		return Item{}, fmt.Errorf("commit update item tx: %w", err)
 	}
 	return updated, nil
+}
+
+// UpdateWithTx partially updates an item inside an existing transaction (used by AI NL update confirmation).
+func (s *Service) UpdateWithTx(ctx context.Context, tx pgx.Tx, userID, itemID uuid.UUID, input UpdateInput) (Item, error) {
+	if tx == nil {
+		return Item{}, fmt.Errorf("transaction is required")
+	}
+	return updateItemInTx(ctx, sqlcgen.New(tx), userID, itemID, input)
 }
 
 // Delete removes an item (and cascades to subtasks & comments) for a project member.

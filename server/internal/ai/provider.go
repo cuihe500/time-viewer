@@ -12,10 +12,12 @@ import (
 	"strings"
 )
 
-// ChatRequest carries prompts for a structured LLM completion.
+// ChatRequest carries prompts for a structured or plain-text LLM/VLM completion.
 type ChatRequest struct {
 	SystemPrompt string
 	UserPrompt   string
+	ImageDataURL string
+	PlainText    bool
 	Temperature  float64
 }
 
@@ -89,7 +91,7 @@ func NewOpenAICompatibleLLM(cfg ResolvedProviderConfig, client *http.Client) *Op
 
 type openAIChatMessage struct {
 	Role    string `json:"role"`
-	Content string `json:"content"`
+	Content any    `json:"content"`
 }
 
 type openAIChatRequest struct {
@@ -111,15 +113,19 @@ type openAIChatResponse struct {
 	} `json:"error"`
 }
 
-// ChatStructured invokes `/chat/completions` with json_object response_format,
+// ChatStructured invokes `/chat/completions` with json_object response_format (unless PlainText is true),
 // gracefully retrying without response_format if the provider rejects that parameter.
 func (c *OpenAICompatibleLLM) ChatStructured(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
+	if req.PlainText {
+		resp, _, _, err := c.doChat(ctx, req, false)
+		return resp, err
+	}
 	resp, statusCode, bodySnippet, err := c.doChat(ctx, req, true)
 	if err == nil {
 		return resp, nil
 	}
-	// Some OpenAI-compatible endpoints (older proxies/Ollama setups) return 400 on response_format.
-	if statusCode == http.StatusBadRequest && strings.Contains(strings.ToLower(bodySnippet), "response_format") {
+	// Some OpenAI-compatible endpoints (proxies, Ollama, or VLM endpoints) return 400 on response_format.
+	if statusCode == http.StatusBadRequest && (strings.Contains(strings.ToLower(bodySnippet), "response_format") || strings.TrimSpace(req.ImageDataURL) != "") {
 		resp2, _, _, err2 := c.doChat(ctx, req, false)
 		if err2 == nil {
 			return resp2, nil
@@ -131,11 +137,26 @@ func (c *OpenAICompatibleLLM) ChatStructured(ctx context.Context, req ChatReques
 
 func (c *OpenAICompatibleLLM) doChat(ctx context.Context, req ChatRequest, withJSONFormat bool) (*ChatResponse, int, string, error) {
 	endpoint := strings.TrimRight(strings.TrimSpace(c.cfg.BaseURL), "/") + "/chat/completions"
+	var userContent any = req.UserPrompt
+	if img := strings.TrimSpace(req.ImageDataURL); img != "" {
+		userContent = []map[string]any{
+			{
+				"type": "text",
+				"text": req.UserPrompt,
+			},
+			{
+				"type": "image_url",
+				"image_url": map[string]string{
+					"url": img,
+				},
+			},
+		}
+	}
 	payload := openAIChatRequest{
 		Model: c.cfg.Model,
 		Messages: []openAIChatMessage{
 			{Role: "system", Content: req.SystemPrompt},
-			{Role: "user", Content: req.UserPrompt},
+			{Role: "user", Content: userContent},
 		},
 		Temperature: req.Temperature,
 	}

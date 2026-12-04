@@ -71,16 +71,19 @@ INSERT INTO captures (
     id,
     user_id,
     input_type,
+    intent,
     raw_text,
     transcript_text,
     audio_path,
     audio_mime,
+    image_path,
+    image_mime,
     ai_preview_json,
     status,
     error_message,
     model_used
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING
     id,
     user_id,
@@ -95,7 +98,10 @@ RETURNING
     model_used,
     created_at,
     confirmed_at,
-    updated_at;
+    updated_at,
+    image_path,
+    image_mime,
+    intent;
 
 -- name: GetCaptureByIDForUser :one
 SELECT
@@ -112,7 +118,10 @@ SELECT
     model_used,
     created_at,
     confirmed_at,
-    updated_at
+    updated_at,
+    image_path,
+    image_mime,
+    intent
 FROM captures
 WHERE id = $1 AND user_id = $2;
 
@@ -131,7 +140,10 @@ SELECT
     model_used,
     created_at,
     confirmed_at,
-    updated_at
+    updated_at,
+    image_path,
+    image_mime,
+    intent
 FROM captures
 WHERE id = $1 AND user_id = $2
 FOR UPDATE;
@@ -151,7 +163,10 @@ SELECT
     model_used,
     created_at,
     confirmed_at,
-    updated_at
+    updated_at,
+    image_path,
+    image_mime,
+    intent
 FROM captures
 WHERE user_id = $1
 ORDER BY created_at DESC
@@ -178,7 +193,10 @@ RETURNING
     model_used,
     created_at,
     confirmed_at,
-    updated_at;
+    updated_at,
+    image_path,
+    image_mime,
+    intent;
 
 -- name: MarkCaptureDiscarded :one
 UPDATE captures
@@ -200,7 +218,10 @@ RETURNING
     model_used,
     created_at,
     confirmed_at,
-    updated_at;
+    updated_at,
+    image_path,
+    image_mime,
+    intent;
 
 -- name: ListUserProjectsForAIContext :many
 SELECT
@@ -231,6 +252,7 @@ SELECT
     raw_text,
     transcript_text,
     audio_path,
+    image_path,
     created_at
 FROM captures
 WHERE id = $1 AND user_id = $2;

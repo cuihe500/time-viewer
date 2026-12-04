@@ -366,6 +366,10 @@ export function AppShell({ user }: { user: User }) {
             setAICaptureOpen(false);
             setQuickCreateOpen(true);
           }}
+          onSelectItem={(itemId) => {
+            setAICaptureOpen(false);
+            setSelectedItemId(itemId);
+          }}
         />
       )}
 

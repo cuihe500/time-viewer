@@ -185,6 +185,147 @@ func (h *Handler) HandleCreateVoiceCapture(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusCreated, capture)
 }
 
+// HandleCreateImageCapture handles POST /api/v1/captures/image.
+func (h *Handler) HandleCreateImageCapture(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未登录")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, MaxImageUploadBytes+(1<<20))
+	if err := r.ParseMultipartForm(4 << 20); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "图片上传格式错误或超过 15MB 限制")
+		return
+	}
+	file, header, err := r.FormFile("image")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请上传名为 image 的图片文件")
+		return
+	}
+	defer file.Close()
+
+	hint := r.FormValue("hint")
+	timezone := r.FormValue("timezone")
+	contentType := header.Header.Get("Content-Type")
+
+	capture, err := h.svc.CreateImageCapture(r.Context(), user, file, header.Filename, contentType, hint, timezone)
+	if err != nil {
+		h.writeCaptureError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, capture)
+}
+
+// HandleGetCaptureImage handles GET /api/v1/captures/{captureId}/image.
+func (h *Handler) HandleGetCaptureImage(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未登录")
+		return
+	}
+	captureID, err := uuid.Parse(chi.URLParam(r, "captureId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "无效的捕获 ID")
+		return
+	}
+
+	absPath, mimeType, err := h.svc.GetCaptureImage(r.Context(), user.ID, captureID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "截图不存在或无访问权限")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取截图附件失败")
+		return
+	}
+
+	w.Header().Set("Content-Type", mimeType)
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	http.ServeFile(w, r, absPath)
+}
+
+// HandleCreateUpdateCapture handles POST /api/v1/captures/update.
+func (h *Handler) HandleCreateUpdateCapture(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未登录")
+		return
+	}
+	var req CreateTextCaptureInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求体 JSON 格式不正确")
+		return
+	}
+
+	capture, err := h.svc.CreateUpdateCapture(r.Context(), user, req)
+	if err != nil {
+		h.writeCaptureError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, capture)
+}
+
+// HandleConfirmUpdateCapture handles POST /api/v1/captures/{captureId}/confirm-update.
+func (h *Handler) HandleConfirmUpdateCapture(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未登录")
+		return
+	}
+	captureID, err := uuid.Parse(chi.URLParam(r, "captureId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "无效的捕获 ID")
+		return
+	}
+
+	var req ConfirmUpdateCaptureInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求体 JSON 格式不正确")
+		return
+	}
+
+	capture, updatedItems, err := h.svc.ConfirmUpdateCapture(r.Context(), user.ID, captureID, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrNotFound):
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "捕获记录或目标事项不存在或无访问权限")
+		case errors.Is(err, ErrConflict):
+			writeError(w, http.StatusConflict, "CONFLICT", "该修改补丁已应用，无需重复提交")
+		case errors.Is(err, ErrInvalidInput):
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		default:
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "应用修改补丁失败")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, confirmCaptureResponse{
+		Capture: capture,
+		Items:   updatedItems,
+	})
+}
+
+// HandleNLQuery handles POST /api/v1/ai/query.
+func (h *Handler) HandleNLQuery(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未登录")
+		return
+	}
+	var req NLQueryInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求体 JSON 格式不正确")
+		return
+	}
+
+	res, err := h.svc.QueryWithAI(r.Context(), user, req)
+	if err != nil {
+		h.writeCaptureError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 // HandleGetCapture handles GET /api/v1/captures/{captureId}.
 func (h *Handler) HandleGetCapture(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFromContext(r.Context())

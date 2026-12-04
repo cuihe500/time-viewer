@@ -135,6 +135,7 @@ type SourceCapture struct {
 	RawText        string    `json:"raw_text"`
 	TranscriptText string    `json:"transcript_text"`
 	HasAudio       bool      `json:"has_audio"`
+	HasImage       bool      `json:"has_image"`
 	CreatedAt      time.Time `json:"created_at"`
 }
 

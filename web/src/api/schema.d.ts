@@ -744,6 +744,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/captures/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 上传聊天截图、车票订单或海报进行 VLM 多模态识图拆解，返回待确认预览卡片 */
+        post: operations["createImageCapture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures/{captureId}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                captureId: components["parameters"]["CaptureId"];
+            };
+            cookie?: never;
+        };
+        /** 获取原始截图附件（仅捕获创建者本人可访问） */
+        get: operations["getCaptureImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 自然语言修改已有事项，先生成结构化 Diff 补丁确认预览卡片（禁止静默覆盖） */
+        post: operations["createUpdateCapture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures/{captureId}/confirm-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                captureId: components["parameters"]["CaptureId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 确认并原子应用自然语言修改补丁 */
+        post: operations["confirmUpdateCapture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 自然语言日程与待办问答查询（只读权限隔离检索 + AI 摘要回答 + 可点击事项卡片） */
+        post: operations["queryScheduleWithAI"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1113,7 +1202,7 @@ export interface components {
             content: string;
         };
         /** @enum {string} */
-        AICapability: "llm" | "stt";
+        AICapability: "llm" | "stt" | "vlm";
         /** @enum {string} */
         AIProviderSource: "user" | "server_default" | "none";
         AIProviderConfig: {
@@ -1133,6 +1222,7 @@ export interface components {
         AIProviderListResponse: {
             llm: components["schemas"]["AIProviderConfig"];
             stt: components["schemas"]["AIProviderConfig"];
+            vlm: components["schemas"]["AIProviderConfig"];
         };
         UpsertAIProviderRequest: {
             /** @enum {string} */
@@ -1160,7 +1250,7 @@ export interface components {
             model?: string;
         };
         /** @enum {string} */
-        CaptureInputType: "text" | "voice";
+        CaptureInputType: "text" | "voice" | "image";
         /** @enum {string} */
         CaptureStatus: "preview" | "confirmed" | "discarded" | "failed";
         SourceCapture: {
@@ -1170,6 +1260,7 @@ export interface components {
             raw_text: string;
             transcript_text: string;
             has_audio: boolean;
+            has_image: boolean;
             /** Format: date-time */
             created_at: string;
         };
@@ -1209,19 +1300,58 @@ export interface components {
             /** Format: uuid */
             id: string;
             input_type: components["schemas"]["CaptureInputType"];
+            /** @enum {string} */
+            intent: "create" | "update" | "query";
             raw_text: string;
             transcript_text: string;
             has_audio: boolean;
+            has_image: boolean;
             status: components["schemas"]["CaptureStatus"];
             error_message: string;
             model_used: string;
             preview?: components["schemas"]["CapturePreview"] | null;
+            update_preview?: components["schemas"]["UpdateCapturePreview"] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             confirmed_at?: string | null;
             /** Format: date-time */
             updated_at: string;
+        };
+        FieldDiff: {
+            field: string;
+            label: string;
+            before: string;
+            after: string;
+        };
+        UpdatePatchItem: {
+            /** Format: uuid */
+            item_id: string;
+            item_title: string;
+            project_name: string;
+            reason: string;
+            changes: components["schemas"]["UpdateItemRequest"];
+            diffs: components["schemas"]["FieldDiff"][];
+        };
+        UpdateCapturePreview: {
+            summary: string;
+            patches: components["schemas"]["UpdatePatchItem"][];
+        };
+        ConfirmUpdateCaptureRequest: {
+            patches: {
+                /** Format: uuid */
+                item_id: string;
+                changes: components["schemas"]["UpdateItemRequest"];
+            }[];
+        };
+        NLQueryRequest: {
+            question: string;
+            timezone?: string;
+        };
+        NLQueryResponse: {
+            answer: string;
+            filter_summary: string;
+            items: components["schemas"]["Item"][];
         };
         CaptureListResponse: {
             captures: components["schemas"]["Capture"][];
@@ -3793,6 +3923,268 @@ export interface operations {
             };
             /** @description 事项或人物不存在或无访问权限 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createImageCapture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    image: string;
+                    hint?: string;
+                    timezone?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 识图拆解完成并生成待确认预览 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Capture"];
+                };
+            };
+            /** @description 图片格式不支持或超限 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未配置 VLM/LLM 或解析失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCaptureImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                captureId: components["parameters"]["CaptureId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 图片二进制流 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 截图不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createUpdateCapture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTextCaptureRequest"];
+            };
+        };
+        responses: {
+            /** @description 修改补丁预览已生成 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Capture"];
+                };
+            };
+            /** @description 指令为空或非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未配置 LLM 或解析失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    confirmUpdateCapture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                captureId: components["parameters"]["CaptureId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmUpdateCaptureRequest"];
+            };
+        };
+        responses: {
+            /** @description 补丁已应用并返回更新后的事项列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmCaptureResponse"];
+                };
+            };
+            /** @description 补丁参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 捕获或目标事项不存在或无权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 该捕获已确认应用 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    queryScheduleWithAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NLQueryRequest"];
+            };
+        };
+        responses: {
+            /** @description 自然语言回答与匹配事项列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NLQueryResponse"];
+                };
+            };
+            /** @description 问题为空或非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 尚未配置 LLM */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

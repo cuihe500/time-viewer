@@ -1,7 +1,7 @@
-import { ChevronDown, ChevronRight, Lock, Mic, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronRight, Image as ImageIcon, Lock, Mic, Sparkles } from "lucide-react";
 import { useState } from "react";
 import type { SourceCapture } from "@/api/ai";
-import { getCaptureAudioUrl } from "@/lib/aiCaptureUtils";
+import { getCaptureAudioUrl, getCaptureImageUrl } from "@/lib/aiCaptureUtils";
 
 export function ItemSourceCaptureSection({
   captureId,
@@ -36,6 +36,8 @@ export function ItemSourceCaptureSection({
         <span className="inline-flex items-center gap-2">
           {sourceCapture.input_type === "voice" ? (
             <Mic className="h-3.5 w-3.5 text-[var(--tv-primary)]" />
+          ) : sourceCapture.input_type === "image" ? (
+            <ImageIcon className="h-3.5 w-3.5 text-[var(--tv-primary)]" />
           ) : (
             <Sparkles className="h-3.5 w-3.5 text-[var(--tv-primary)]" />
           )}
@@ -66,11 +68,33 @@ export function ItemSourceCaptureSection({
           {sourceCapture.raw_text && (
             <div>
               <p className="mb-1 text-[11px] font-medium text-[var(--tv-text-subtle)]">
-                {sourceCapture.input_type === "voice" ? "补充说明" : "原始输入文本"}
+                {sourceCapture.input_type === "voice" || sourceCapture.input_type === "image"
+                  ? "补充说明"
+                  : "原始输入文本"}
               </p>
               <p className="whitespace-pre-wrap rounded-xl bg-[var(--tv-surface)] p-2.5 leading-relaxed text-[var(--tv-text-muted)]">
                 {sourceCapture.raw_text}
               </p>
+            </div>
+          )}
+
+          {sourceCapture.has_image && (
+            <div>
+              <p className="mb-1 text-[11px] font-medium text-[var(--tv-text-subtle)]">
+                原始截图附件（点击查看大图）
+              </p>
+              <a
+                href={getCaptureImageUrl(sourceCapture.id)}
+                target="_blank"
+                rel="noreferrer"
+                className="block overflow-hidden rounded-xl border border-[var(--tv-border)] bg-[var(--tv-surface)]"
+              >
+                <img
+                  src={getCaptureImageUrl(sourceCapture.id)}
+                  alt="原始识图截图"
+                  className="max-h-56 w-full object-contain"
+                />
+              </a>
             </div>
           )}
 

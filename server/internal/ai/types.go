@@ -4,12 +4,14 @@ import (
 	"errors"
 	"time"
 
+	"github.com/cuihe500/time-viewer/server/internal/item"
 	"github.com/google/uuid"
 )
 
 const (
 	CapabilityLLM = "llm"
 	CapabilitySTT = "stt"
+	CapabilityVLM = "vlm"
 
 	ProviderTypeOpenAICompatible = "openai_compatible"
 	ProviderTypeOpenAIWhisper    = "openai_whisper"
@@ -20,6 +22,7 @@ const (
 
 	InputTypeText  = "text"
 	InputTypeVoice = "voice"
+	InputTypeImage = "image"
 
 	CaptureStatusPreview   = "preview"
 	CaptureStatusConfirmed = "confirmed"
@@ -30,9 +33,13 @@ const (
 	VisibilitySharedProject = "shared_project"
 
 	IntentCreate = "create"
+	IntentUpdate = "update"
+	IntentQuery  = "query"
 
 	MaxCaptureTextLen   = 20000
 	MaxVoiceUploadBytes = 20 << 20 // 20 MiB
+	MaxImageUploadBytes = 15 << 20 // 15 MiB
+	MaxNLQueryLen       = 500
 	MaxPreviewItems     = 20
 	MaxSubtasksPerItem  = 20
 	MaxTagsPerItem      = 20
@@ -70,6 +77,7 @@ type ProviderConfigResponse struct {
 type ProviderListResponse struct {
 	LLM ProviderConfigResponse `json:"llm"`
 	STT ProviderConfigResponse `json:"stt"`
+	VLM ProviderConfigResponse `json:"vlm"`
 }
 
 // UpsertProviderInput matches OpenAPI UpsertAIProviderRequest.
@@ -133,18 +141,96 @@ type CapturePreview struct {
 
 // Capture matches OpenAPI Capture.
 type Capture struct {
-	ID             uuid.UUID       `json:"id"`
-	InputType      string          `json:"input_type"`
-	RawText        string          `json:"raw_text"`
-	TranscriptText string          `json:"transcript_text"`
-	HasAudio       bool            `json:"has_audio"`
-	Status         string          `json:"status"`
-	ErrorMessage   string          `json:"error_message"`
-	ModelUsed      string          `json:"model_used"`
-	Preview        *CapturePreview `json:"preview"`
-	CreatedAt      time.Time       `json:"created_at"`
-	ConfirmedAt    *time.Time      `json:"confirmed_at"`
-	UpdatedAt      time.Time       `json:"updated_at"`
+	ID             uuid.UUID             `json:"id"`
+	InputType      string                `json:"input_type"`
+	Intent         string                `json:"intent"`
+	RawText        string                `json:"raw_text"`
+	TranscriptText string                `json:"transcript_text"`
+	HasAudio       bool                  `json:"has_audio"`
+	HasImage       bool                  `json:"has_image"`
+	Status         string                `json:"status"`
+	ErrorMessage   string                `json:"error_message"`
+	ModelUsed      string                `json:"model_used"`
+	Preview        *CapturePreview       `json:"preview"`
+	UpdatePreview  *UpdateCapturePreview `json:"update_preview"`
+	CreatedAt      time.Time             `json:"created_at"`
+	ConfirmedAt    *time.Time            `json:"confirmed_at"`
+	UpdatedAt      time.Time             `json:"updated_at"`
+}
+
+// FieldDiff represents a human-readable before/after field change in an NL update preview.
+type FieldDiff struct {
+	Field  string `json:"field"`
+	Label  string `json:"label"`
+	Before string `json:"before"`
+	After  string `json:"after"`
+}
+
+// UpdatePatchChanges holds validated partial fields proposed by AI for an existing item.
+type UpdatePatchChanges struct {
+	Title          *string    `json:"title,omitempty"`
+	Description    *string    `json:"description,omitempty"`
+	Status         *string    `json:"status,omitempty"`
+	Priority       *int16     `json:"priority,omitempty"`
+	TimePrecision  *string    `json:"time_precision,omitempty"`
+	FuzzyTimeLabel *string    `json:"fuzzy_time_label,omitempty"`
+	StartAt        *time.Time `json:"start_at,omitempty"`
+	DueAt          *time.Time `json:"due_at,omitempty"`
+	WaitingFor     *string    `json:"waiting_for,omitempty"`
+}
+
+// UpdatePatchItem matches OpenAPI UpdatePatchItem.
+type UpdatePatchItem struct {
+	ItemID      uuid.UUID          `json:"item_id"`
+	ItemTitle   string             `json:"item_title"`
+	ProjectName string             `json:"project_name"`
+	Reason      string             `json:"reason"`
+	Changes     UpdatePatchChanges `json:"changes"`
+	Diffs       []FieldDiff        `json:"diffs"`
+}
+
+// UpdateCapturePreview matches OpenAPI UpdateCapturePreview.
+type UpdateCapturePreview struct {
+	Summary string            `json:"summary"`
+	Patches []UpdatePatchItem `json:"patches"`
+}
+
+// ConfirmUpdatePatchInput represents a single confirmed patch in ConfirmUpdateCaptureInput.
+type ConfirmUpdatePatchInput struct {
+	ItemID  uuid.UUID        `json:"item_id"`
+	Changes item.UpdateInput `json:"changes"`
+}
+
+// ConfirmUpdateCaptureInput matches OpenAPI ConfirmUpdateCaptureRequest.
+type ConfirmUpdateCaptureInput struct {
+	Patches []ConfirmUpdatePatchInput `json:"patches"`
+}
+
+// NLQueryInput matches OpenAPI NLQueryRequest.
+type NLQueryInput struct {
+	Question string `json:"question"`
+	Timezone string `json:"timezone"`
+}
+
+// NLQueryFilter represents safe structured read-only criteria extracted from a user's question.
+type NLQueryFilter struct {
+	Scope       string   `json:"scope"`
+	ProjectName string   `json:"project_name"`
+	PersonName  string   `json:"person_name"`
+	Types       []string `json:"types"`
+	Statuses    []string `json:"statuses"`
+	DateFrom    string   `json:"date_from"`
+	DateTo      string   `json:"date_to"`
+	Keyword     string   `json:"keyword"`
+	OnlyWaiting bool     `json:"only_waiting"`
+	OnlyOverdue bool     `json:"only_overdue"`
+}
+
+// NLQueryResponse matches OpenAPI NLQueryResponse.
+type NLQueryResponse struct {
+	Answer        string      `json:"answer"`
+	FilterSummary string      `json:"filter_summary"`
+	Items         []item.Item `json:"items"`
 }
 
 // CreateTextCaptureInput matches OpenAPI CreateTextCaptureRequest.

@@ -39,6 +39,9 @@ type Capture struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	ConfirmedAt    *time.Time `json:"confirmed_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
+	ImagePath      string     `json:"image_path"`
+	ImageMime      string     `json:"image_mime"`
+	Intent         string     `json:"intent"`
 }
 
 type Item struct {

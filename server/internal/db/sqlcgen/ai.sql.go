@@ -17,16 +17,19 @@ INSERT INTO captures (
     id,
     user_id,
     input_type,
+    intent,
     raw_text,
     transcript_text,
     audio_path,
     audio_mime,
+    image_path,
+    image_mime,
     ai_preview_json,
     status,
     error_message,
     model_used
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING
     id,
     user_id,
@@ -41,17 +44,23 @@ RETURNING
     model_used,
     created_at,
     confirmed_at,
-    updated_at
+    updated_at,
+    image_path,
+    image_mime,
+    intent
 `
 
 type CreateCaptureParams struct {
 	ID             uuid.UUID `json:"id"`
 	UserID         uuid.UUID `json:"user_id"`
 	InputType      string    `json:"input_type"`
+	Intent         string    `json:"intent"`
 	RawText        string    `json:"raw_text"`
 	TranscriptText string    `json:"transcript_text"`
 	AudioPath      string    `json:"audio_path"`
 	AudioMime      string    `json:"audio_mime"`
+	ImagePath      string    `json:"image_path"`
+	ImageMime      string    `json:"image_mime"`
 	AiPreviewJson  []byte    `json:"ai_preview_json"`
 	Status         string    `json:"status"`
 	ErrorMessage   string    `json:"error_message"`
@@ -63,10 +72,13 @@ func (q *Queries) CreateCapture(ctx context.Context, arg CreateCaptureParams) (C
 		arg.ID,
 		arg.UserID,
 		arg.InputType,
+		arg.Intent,
 		arg.RawText,
 		arg.TranscriptText,
 		arg.AudioPath,
 		arg.AudioMime,
+		arg.ImagePath,
+		arg.ImageMime,
 		arg.AiPreviewJson,
 		arg.Status,
 		arg.ErrorMessage,
@@ -88,6 +100,9 @@ func (q *Queries) CreateCapture(ctx context.Context, arg CreateCaptureParams) (C
 		&i.CreatedAt,
 		&i.ConfirmedAt,
 		&i.UpdatedAt,
+		&i.ImagePath,
+		&i.ImageMime,
+		&i.Intent,
 	)
 	return i, err
 }
@@ -148,7 +163,10 @@ SELECT
     model_used,
     created_at,
     confirmed_at,
-    updated_at
+    updated_at,
+    image_path,
+    image_mime,
+    intent
 FROM captures
 WHERE id = $1 AND user_id = $2
 `
@@ -176,6 +194,9 @@ func (q *Queries) GetCaptureByIDForUser(ctx context.Context, arg GetCaptureByIDF
 		&i.CreatedAt,
 		&i.ConfirmedAt,
 		&i.UpdatedAt,
+		&i.ImagePath,
+		&i.ImageMime,
+		&i.Intent,
 	)
 	return i, err
 }
@@ -195,7 +216,10 @@ SELECT
     model_used,
     created_at,
     confirmed_at,
-    updated_at
+    updated_at,
+    image_path,
+    image_mime,
+    intent
 FROM captures
 WHERE id = $1 AND user_id = $2
 FOR UPDATE
@@ -224,6 +248,9 @@ func (q *Queries) GetCaptureByIDForUserForUpdate(ctx context.Context, arg GetCap
 		&i.CreatedAt,
 		&i.ConfirmedAt,
 		&i.UpdatedAt,
+		&i.ImagePath,
+		&i.ImageMime,
+		&i.Intent,
 	)
 	return i, err
 }
@@ -235,6 +262,7 @@ SELECT
     raw_text,
     transcript_text,
     audio_path,
+    image_path,
     created_at
 FROM captures
 WHERE id = $1 AND user_id = $2
@@ -251,6 +279,7 @@ type GetSourceCaptureForUserRow struct {
 	RawText        string    `json:"raw_text"`
 	TranscriptText string    `json:"transcript_text"`
 	AudioPath      string    `json:"audio_path"`
+	ImagePath      string    `json:"image_path"`
 	CreatedAt      time.Time `json:"created_at"`
 }
 
@@ -263,6 +292,7 @@ func (q *Queries) GetSourceCaptureForUser(ctx context.Context, arg GetSourceCapt
 		&i.RawText,
 		&i.TranscriptText,
 		&i.AudioPath,
+		&i.ImagePath,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -333,7 +363,10 @@ SELECT
     model_used,
     created_at,
     confirmed_at,
-    updated_at
+    updated_at,
+    image_path,
+    image_mime,
+    intent
 FROM captures
 WHERE user_id = $1
 ORDER BY created_at DESC
@@ -369,6 +402,9 @@ func (q *Queries) ListCapturesForUser(ctx context.Context, arg ListCapturesForUs
 			&i.CreatedAt,
 			&i.ConfirmedAt,
 			&i.UpdatedAt,
+			&i.ImagePath,
+			&i.ImageMime,
+			&i.Intent,
 		); err != nil {
 			return nil, err
 		}
@@ -489,7 +525,10 @@ RETURNING
     model_used,
     created_at,
     confirmed_at,
-    updated_at
+    updated_at,
+    image_path,
+    image_mime,
+    intent
 `
 
 type MarkCaptureConfirmedParams struct {
@@ -515,6 +554,9 @@ func (q *Queries) MarkCaptureConfirmed(ctx context.Context, arg MarkCaptureConfi
 		&i.CreatedAt,
 		&i.ConfirmedAt,
 		&i.UpdatedAt,
+		&i.ImagePath,
+		&i.ImageMime,
+		&i.Intent,
 	)
 	return i, err
 }
@@ -539,7 +581,10 @@ RETURNING
     model_used,
     created_at,
     confirmed_at,
-    updated_at
+    updated_at,
+    image_path,
+    image_mime,
+    intent
 `
 
 type MarkCaptureDiscardedParams struct {
@@ -565,6 +610,9 @@ func (q *Queries) MarkCaptureDiscarded(ctx context.Context, arg MarkCaptureDisca
 		&i.CreatedAt,
 		&i.ConfirmedAt,
 		&i.UpdatedAt,
+		&i.ImagePath,
+		&i.ImageMime,
+		&i.Intent,
 	)
 	return i, err
 }

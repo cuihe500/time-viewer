@@ -31,12 +31,13 @@ type Options struct {
 	DefaultTimezone string
 	DefaultLLM      *ResolvedProviderConfig
 	DefaultSTT      *ResolvedProviderConfig
+	DefaultVLM      *ResolvedProviderConfig
 	Factory         ProviderFactory
 	Clock           func() time.Time
 }
 
-// Service manages pluggable AI provider configurations, text/voice captures,
-// structured decomposition previews, and transactional confirmation into items.
+// Service manages pluggable AI provider configurations, text/voice/image captures,
+// structured decomposition previews, natural-language update/query, and transactional confirmation.
 type Service struct {
 	pool            *pgxpool.Pool
 	queries         *sqlcgen.Queries
@@ -46,6 +47,7 @@ type Service struct {
 	defaultTimezone string
 	defaultLLM      *ResolvedProviderConfig
 	defaultSTT      *ResolvedProviderConfig
+	defaultVLM      *ResolvedProviderConfig
 	factory         ProviderFactory
 	clock           func() time.Time
 }
@@ -82,6 +84,7 @@ func NewService(pool *pgxpool.Pool, itemSvc *item.Service, opts Options) *Servic
 		defaultTimezone: tz,
 		defaultLLM:      normalizeEnvDefault(opts.DefaultLLM, CapabilityLLM),
 		defaultSTT:      normalizeEnvDefault(opts.DefaultSTT, CapabilitySTT),
+		defaultVLM:      normalizeEnvDefault(opts.DefaultVLM, CapabilityVLM),
 		factory:         factory,
 		clock:           clock,
 	}
@@ -135,10 +138,15 @@ func (s *Service) ListProviders(ctx context.Context, userID uuid.UUID) (Provider
 	if err != nil {
 		return ProviderListResponse{}, err
 	}
+	vlmResp, err := s.buildProviderResponse(CapabilityVLM, byCap[CapabilityVLM], s.defaultVLM)
+	if err != nil {
+		return ProviderListResponse{}, err
+	}
 
 	return ProviderListResponse{
 		LLM: llmResp,
 		STT: sttResp,
+		VLM: vlmResp,
 	}, nil
 }
 
@@ -271,18 +279,21 @@ func (s *Service) UpsertProvider(ctx context.Context, userID uuid.UUID, capabili
 	}
 
 	envDefault := s.defaultLLM
-	if capability == CapabilitySTT {
+	switch capability {
+	case CapabilitySTT:
 		envDefault = s.defaultSTT
+	case CapabilityVLM:
+		envDefault = s.defaultVLM
 	}
 	return s.buildProviderResponse(capability, saved, envDefault)
 }
 
-// TestProvider verifies connectivity to a saved or inline LLM/STT provider config.
+// TestProvider verifies connectivity to a saved or inline LLM/STT/VLM provider config.
 func (s *Service) TestProvider(ctx context.Context, userID uuid.UUID, capability string, input TestProviderInput) (TestProviderResult, error) {
 	if s.pool == nil {
 		return TestProviderResult{}, fmt.Errorf("database not configured")
 	}
-	if capability != CapabilityLLM && capability != CapabilitySTT {
+	if capability != CapabilityLLM && capability != CapabilitySTT && capability != CapabilityVLM {
 		return TestProviderResult{}, fmt.Errorf("%w: 不支持的 AI 能力类型", ErrInvalidInput)
 	}
 
@@ -295,16 +306,28 @@ func (s *Service) TestProvider(ctx context.Context, userID uuid.UUID, capability
 	defer cancel()
 
 	start := time.Now()
-	if capability == CapabilityLLM {
+	if capability == CapabilityLLM || capability == CapabilityVLM {
 		llm, err := s.factory.NewLLM(resolved)
 		if err != nil {
 			return TestProviderResult{}, err
 		}
-		resp, err := llm.ChatStructured(testCtx, ChatRequest{
+		req := ChatRequest{
 			SystemPrompt: "You are a health check responder. Reply with JSON {\"ok\":true}.",
 			UserPrompt:   "ping",
 			Temperature:  0,
-		})
+		}
+		okMsg := "LLM 连通性测试成功"
+		if capability == CapabilityVLM {
+			req = ChatRequest{
+				SystemPrompt: "You are a vision health check responder. Reply with OK.",
+				UserPrompt:   "Confirm you can receive this tiny test image by replying OK.",
+				ImageDataURL: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+				PlainText:    true,
+				Temperature:  0,
+			}
+			okMsg = "VLM 识图模型连通性测试成功"
+		}
+		resp, err := llm.ChatStructured(testCtx, req)
 		latency := time.Since(start).Milliseconds()
 		if err != nil {
 			return TestProviderResult{
@@ -319,7 +342,7 @@ func (s *Service) TestProvider(ctx context.Context, userID uuid.UUID, capability
 			OK:         true,
 			Capability: capability,
 			LatencyMS:  latency,
-			Message:    "LLM 连通性测试成功",
+			Message:    okMsg,
 			Model:      resp.Model,
 		}, nil
 	}
@@ -444,6 +467,9 @@ func (s *Service) resolveProviderConfig(ctx context.Context, userID uuid.UUID, c
 	if capability == CapabilitySTT && s.defaultSTT != nil {
 		return *s.defaultSTT, nil
 	}
+	if capability == CapabilityVLM && s.defaultVLM != nil {
+		return *s.defaultVLM, nil
+	}
 	return ResolvedProviderConfig{}, ErrNotConfigured
 }
 
@@ -474,7 +500,7 @@ func (s *Service) CreateTextCapture(ctx context.Context, user auth.User, input C
 		return Capture{}, err
 	}
 
-	return s.runDecompositionAndPersist(ctx, user.ID, uuid.New(), InputTypeText, text, "", "", "", dctx, llm, llmCfg.Model)
+	return s.runDecompositionAndPersist(ctx, user.ID, uuid.New(), InputTypeText, text, "", "", "", "", "", "", dctx, llm, llmCfg.Model)
 }
 
 // CreateVoiceCapture saves uploaded audio, transcribes via STT, decomposes via LLM, and persists a preview Capture.
@@ -539,10 +565,13 @@ func (s *Service) CreateVoiceCapture(
 			ID:             captureID,
 			UserID:         user.ID,
 			InputType:      InputTypeVoice,
+			Intent:         IntentCreate,
 			RawText:        hint,
 			TranscriptText: "",
 			AudioPath:      relPath,
 			AudioMime:      mimeType,
+			ImagePath:      "",
+			ImageMime:      "",
 			AiPreviewJson:  []byte(`{}`),
 			Status:         CaptureStatusFailed,
 			ErrorMessage:   truncateRunes(sttErr.Error(), 500),
@@ -561,7 +590,7 @@ func (s *Service) CreateVoiceCapture(
 		return Capture{}, err
 	}
 
-	return s.runDecompositionAndPersist(ctx, user.ID, captureID, InputTypeVoice, hint, transcript, relPath, mimeType, dctx, llm, llmCfg.Model)
+	return s.runDecompositionAndPersist(ctx, user.ID, captureID, InputTypeVoice, hint, transcript, relPath, mimeType, "", "", "", dctx, llm, llmCfg.Model)
 }
 
 func (s *Service) runDecompositionAndPersist(
@@ -573,13 +602,25 @@ func (s *Service) runDecompositionAndPersist(
 	transcriptText string,
 	audioPath string,
 	audioMime string,
+	imagePath string,
+	imageMime string,
+	imageDataURL string,
 	dctx DecompositionContext,
 	llm LLMProvider,
 	configuredModel string,
 ) (Capture, error) {
+	decompInput := chooseDecompositionInput(rawText, transcriptText)
+	if imageDataURL != "" {
+		if strings.TrimSpace(decompInput) != "" {
+			decompInput = "请仔细识别附带图片（可能是聊天截图、订单车票、海报或便签）中的所有可行动事项、日程时间、人物与地点，并结合用户补充说明拆解为结构化事项。\n用户补充说明：" + decompInput
+		} else {
+			decompInput = "请仔细识别附带图片（可能是聊天截图、订单车票、海报或便签）中的所有可行动事项、日程时间、人物与地点，拆解为结构化事项 JSON。"
+		}
+	}
 	chatResp, llmErr := llm.ChatStructured(ctx, ChatRequest{
 		SystemPrompt: prompts.CaptureSystemPrompt(),
-		UserPrompt:   BuildCaptureUserPrompt(dctx, chooseDecompositionInput(rawText, transcriptText)),
+		UserPrompt:   BuildCaptureUserPrompt(dctx, decompInput),
+		ImageDataURL: imageDataURL,
 		Temperature:  0.1,
 	})
 	if llmErr != nil {
@@ -587,10 +628,13 @@ func (s *Service) runDecompositionAndPersist(
 			ID:             captureID,
 			UserID:         userID,
 			InputType:      inputType,
+			Intent:         IntentCreate,
 			RawText:        rawText,
 			TranscriptText: transcriptText,
 			AudioPath:      audioPath,
 			AudioMime:      audioMime,
+			ImagePath:      imagePath,
+			ImageMime:      imageMime,
 			AiPreviewJson:  []byte(`{}`),
 			Status:         CaptureStatusFailed,
 			ErrorMessage:   truncateRunes(llmErr.Error(), 500),
@@ -610,10 +654,13 @@ func (s *Service) runDecompositionAndPersist(
 			ID:             captureID,
 			UserID:         userID,
 			InputType:      inputType,
+			Intent:         IntentCreate,
 			RawText:        rawText,
 			TranscriptText: transcriptText,
 			AudioPath:      audioPath,
 			AudioMime:      audioMime,
+			ImagePath:      imagePath,
+			ImageMime:      imageMime,
 			AiPreviewJson:  []byte(`{}`),
 			Status:         CaptureStatusFailed,
 			ErrorMessage:   truncateRunes(parseErr.Error(), 500),
@@ -631,10 +678,13 @@ func (s *Service) runDecompositionAndPersist(
 		ID:             captureID,
 		UserID:         userID,
 		InputType:      inputType,
+		Intent:         IntentCreate,
 		RawText:        rawText,
 		TranscriptText: transcriptText,
 		AudioPath:      audioPath,
 		AudioMime:      audioMime,
+		ImagePath:      imagePath,
+		ImageMime:      imageMime,
 		AiPreviewJson:  previewJSON,
 		Status:         CaptureStatusPreview,
 		ErrorMessage:   "",
@@ -845,6 +895,9 @@ func (s *Service) ConfirmCapture(ctx context.Context, userID, captureID uuid.UUI
 	default:
 		return Capture{}, nil, fmt.Errorf("%w: 当前状态（%s）不可确认入库", ErrInvalidInput, row.Status)
 	}
+	if row.Intent != "" && row.Intent != IntentCreate {
+		return Capture{}, nil, fmt.Errorf("%w: 该记录为修改补丁预览，请通过修改确认接口提交", ErrInvalidInput)
+	}
 
 	createdItems := make([]item.Item, 0, len(input.Items))
 	for _, it := range input.Items {
@@ -1045,23 +1098,41 @@ func (s *Service) saveAudioFile(userID, captureID uuid.UUID, ext string, r io.Re
 }
 
 func mapCaptureRow(row sqlcgen.Capture) Capture {
+	intent := row.Intent
+	if intent == "" {
+		intent = IntentCreate
+	}
 	var preview *CapturePreview
+	var updatePreview *UpdateCapturePreview
 	if len(row.AiPreviewJson) > 2 {
-		var p CapturePreview
-		if err := json.Unmarshal(row.AiPreviewJson, &p); err == nil && len(p.Items) > 0 {
-			preview = &p
+		if intent == IntentUpdate {
+			var up UpdateCapturePreview
+			if err := json.Unmarshal(row.AiPreviewJson, &up); err == nil {
+				if up.Patches == nil {
+					up.Patches = []UpdatePatchItem{}
+				}
+				updatePreview = &up
+			}
+		} else {
+			var p CapturePreview
+			if err := json.Unmarshal(row.AiPreviewJson, &p); err == nil && len(p.Items) > 0 {
+				preview = &p
+			}
 		}
 	}
 	return Capture{
 		ID:             row.ID,
 		InputType:      row.InputType,
+		Intent:         intent,
 		RawText:        row.RawText,
 		TranscriptText: row.TranscriptText,
 		HasAudio:       strings.TrimSpace(row.AudioPath) != "",
+		HasImage:       strings.TrimSpace(row.ImagePath) != "",
 		Status:         row.Status,
 		ErrorMessage:   row.ErrorMessage,
 		ModelUsed:      row.ModelUsed,
 		Preview:        preview,
+		UpdatePreview:  updatePreview,
 		CreatedAt:      row.CreatedAt,
 		ConfirmedAt:    row.ConfirmedAt,
 		UpdatedAt:      row.UpdatedAt,
@@ -1070,9 +1141,9 @@ func mapCaptureRow(row sqlcgen.Capture) Capture {
 
 func validateCapabilityAndProviderType(capability, providerType string) error {
 	switch capability {
-	case CapabilityLLM:
+	case CapabilityLLM, CapabilityVLM:
 		if providerType != ProviderTypeOpenAICompatible {
-			return fmt.Errorf("%w: LLM 仅支持 openai_compatible 协议", ErrInvalidInput)
+			return fmt.Errorf("%w: LLM/VLM 仅支持 openai_compatible 协议", ErrInvalidInput)
 		}
 	case CapabilitySTT:
 		if providerType != ProviderTypeOpenAIWhisper {

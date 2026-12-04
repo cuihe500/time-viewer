@@ -1,4 +1,4 @@
-import { CheckCircle2, Cpu, Loader2, Mic, ShieldCheck, X, XCircle } from "lucide-react";
+import { CheckCircle2, Cpu, Eye, Loader2, Mic, ShieldCheck, X, XCircle } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import {
   type AICapability,
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import {
   LLM_PROVIDER_PRESETS,
   STT_PROVIDER_PRESETS,
+  VLM_PROVIDER_PRESETS,
   validateProviderForm,
 } from "@/lib/aiCaptureUtils";
 import { cn } from "@/lib/utils";
@@ -36,7 +37,12 @@ export function AIProviderSettingsModal({ onClose }: { onClose: () => void }) {
   const [enabled, setEnabled] = useState(true);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const currentCfg = tab === "llm" ? providersQuery.data?.llm : providersQuery.data?.stt;
+  const currentCfg =
+    tab === "llm"
+      ? providersQuery.data?.llm
+      : tab === "vlm"
+        ? providersQuery.data?.vlm
+        : providersQuery.data?.stt;
 
   useEffect(() => {
     if (!currentCfg) return;
@@ -49,8 +55,13 @@ export function AIProviderSettingsModal({ onClose }: { onClose: () => void }) {
     setFeedback(null);
   }, [currentCfg, tab]);
 
-  const presets = tab === "llm" ? LLM_PROVIDER_PRESETS : STT_PROVIDER_PRESETS;
-  const providerType = tab === "llm" ? "openai_compatible" : "openai_whisper";
+  const presets =
+    tab === "llm"
+      ? LLM_PROVIDER_PRESETS
+      : tab === "vlm"
+        ? VLM_PROVIDER_PRESETS
+        : STT_PROVIDER_PRESETS;
+  const providerType = tab === "stt" ? "openai_whisper" : "openai_compatible";
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -134,17 +145,18 @@ export function AIProviderSettingsModal({ onClose }: { onClose: () => void }) {
         </div>
 
         {/* 能力切换 Tab */}
-        <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-bg)] p-1">
+        <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-bg)] p-1 sm:grid-cols-3">
           {([
-            { id: "llm", label: "大模型拆解（LLM）", icon: Cpu, cfg: providersQuery.data?.llm },
-            { id: "stt", label: "语音转写（STT）", icon: Mic, cfg: providersQuery.data?.stt },
+            { id: "llm", label: "大模型 LLM", icon: Cpu, cfg: providersQuery.data?.llm },
+            { id: "vlm", label: "识图多模态 VLM", icon: Eye, cfg: providersQuery.data?.vlm },
+            { id: "stt", label: "语音转写 STT", icon: Mic, cfg: providersQuery.data?.stt },
           ] as const).map(({ id, label, icon: Icon, cfg }) => (
             <button
               key={id}
               type="button"
               onClick={() => setTab(id)}
               className={cn(
-                "flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors",
+                "flex cursor-pointer flex-col gap-1 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors",
                 tab === id
                   ? "bg-[var(--tv-surface)] text-[var(--tv-text)] shadow-xs"
                   : "text-[var(--tv-text-muted)] hover:text-[var(--tv-text)]",
@@ -156,7 +168,7 @@ export function AIProviderSettingsModal({ onClose }: { onClose: () => void }) {
               </span>
               <span
                 className={cn(
-                  "rounded-full px-2 py-0.5 text-[10px]",
+                  "w-fit rounded-full px-2 py-0.5 text-[10px]",
                   cfg?.configured
                     ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
                     : "bg-[var(--tv-surface-subtle)] text-[var(--tv-text-subtle)]",
@@ -167,6 +179,12 @@ export function AIProviderSettingsModal({ onClose }: { onClose: () => void }) {
             </button>
           ))}
         </div>
+
+        {tab === "vlm" && (
+          <p className="mt-2.5 text-[11px] text-[var(--tv-text-subtle)]">
+            用于识别聊天截图、车票/酒店订单与海报；若未单独配置，识图时将自动尝试复用 LLM 模型。
+          </p>
+        )}
 
         {/* 快捷模板 */}
         <div className="mt-4 flex flex-wrap items-center gap-1.5">
@@ -209,7 +227,13 @@ export function AIProviderSettingsModal({ onClose }: { onClose: () => void }) {
                 type="text"
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
-                placeholder={tab === "llm" ? "gpt-4o-mini / gemini-2.5-flash" : "whisper-1"}
+                placeholder={
+                  tab === "llm"
+                    ? "gpt-4o-mini / gemini-2.5-flash"
+                    : tab === "vlm"
+                      ? "Qwen3-VL / gpt-4o-mini"
+                      : "whisper-1"
+                }
                 className="w-full rounded-[var(--tv-radius-control)] border border-[var(--tv-border)] bg-[var(--tv-bg)] px-3 py-2 text-xs outline-none focus:border-[var(--tv-primary)]"
                 required
               />

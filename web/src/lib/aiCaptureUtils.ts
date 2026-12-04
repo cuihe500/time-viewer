@@ -137,6 +137,10 @@ export function getCaptureAudioUrl(captureId: string): string {
   return `/api/v1/captures/${encodeURIComponent(captureId)}/audio`;
 }
 
+export function getCaptureImageUrl(captureId: string): string {
+  return `/api/v1/captures/${encodeURIComponent(captureId)}/image`;
+}
+
 export interface AIProviderPreset {
   label: string;
   baseUrl: string;
@@ -166,6 +170,21 @@ export const STT_PROVIDER_PRESETS: readonly AIProviderPreset[] = [
     baseUrl: "http://127.0.0.1:8000/v1",
     model: "Systran/faster-whisper-large-v3",
   },
+];
+
+export const VLM_PROVIDER_PRESETS: readonly AIProviderPreset[] = [
+  { label: "OpenAI 4o-mini", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  {
+    label: "Gemini 2.5 Flash",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "gemini-2.5-flash",
+  },
+  {
+    label: "Qwen3-VL",
+    baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    model: "qwen-vl-max",
+  },
+  { label: "Ollama 本地视觉", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen2.5vl:7b" },
 ];
 
 export function detectClientTimezone(): string {

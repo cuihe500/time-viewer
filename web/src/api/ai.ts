@@ -18,6 +18,12 @@ export type ConfirmCaptureItemInput = components["schemas"]["ConfirmCaptureItemI
 export type ConfirmCaptureRequest = components["schemas"]["ConfirmCaptureRequest"];
 export type ConfirmCaptureResponse = components["schemas"]["ConfirmCaptureResponse"];
 export type SourceCapture = components["schemas"]["SourceCapture"];
+export type FieldDiff = components["schemas"]["FieldDiff"];
+export type UpdatePatchItem = components["schemas"]["UpdatePatchItem"];
+export type UpdateCapturePreview = components["schemas"]["UpdateCapturePreview"];
+export type ConfirmUpdateCaptureRequest = components["schemas"]["ConfirmUpdateCaptureRequest"];
+export type NLQueryRequest = components["schemas"]["NLQueryRequest"];
+export type NLQueryResponse = components["schemas"]["NLQueryResponse"];
 
 export const aiKeys = {
   all: ["ai"] as const,
@@ -155,5 +161,79 @@ export function useDiscardCaptureMutation() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: aiKeys.captures() });
     },
+  });
+}
+
+export function useCreateImageCaptureMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      image,
+      filename,
+      hint,
+      timezone,
+    }: {
+      image: Blob;
+      filename: string;
+      hint?: string;
+      timezone?: string;
+    }) => {
+      const form = new FormData();
+      form.append("image", image, filename);
+      if (hint && hint.trim()) form.append("hint", hint.trim());
+      if (timezone && timezone.trim()) form.append("timezone", timezone.trim());
+      return apiRequest<Capture>("/captures/image", {
+        method: "POST",
+        body: form,
+      });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: aiKeys.captures() });
+    },
+  });
+}
+
+export function useCreateUpdateCaptureMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateTextCaptureRequest) =>
+      apiRequest<Capture>("/captures/update", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: aiKeys.captures() });
+    },
+  });
+}
+
+export function useConfirmUpdateCaptureMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      captureId,
+      payload,
+    }: {
+      captureId: string;
+      payload: ConfirmUpdateCaptureRequest;
+    }) =>
+      apiRequest<ConfirmCaptureResponse>(`/captures/${captureId}/confirm-update`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: aiKeys.captures() });
+      void queryClient.invalidateQueries({ queryKey: itemKeys.all });
+    },
+  });
+}
+
+export function useAIQueryMutation() {
+  return useMutation({
+    mutationFn: (payload: NLQueryRequest) =>
+      apiRequest<NLQueryResponse>("/ai/query", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
   });
 }
