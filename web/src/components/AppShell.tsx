@@ -371,6 +371,7 @@ export function AppShell({ user }: { user: User }) {
           itemId={selectedItemId}
           projects={projects}
           currentUserId={user.id}
+          onSelectItem={setSelectedItemId}
           onClose={() => setSelectedItemId(null)}
         />
       )}

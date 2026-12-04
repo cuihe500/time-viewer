@@ -78,6 +78,15 @@ type ItemComment struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type ItemDependency struct {
+	ID         uuid.UUID `json:"id"`
+	FromItemID uuid.UUID `json:"from_item_id"`
+	ToItemID   uuid.UUID `json:"to_item_id"`
+	Relation   string    `json:"relation"`
+	CreatedBy  uuid.UUID `json:"created_by"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
 type Project struct {
 	ID         uuid.UUID `json:"id"`
 	Name       string    `json:"name"`

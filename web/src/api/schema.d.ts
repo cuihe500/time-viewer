@@ -317,6 +317,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/items/{itemId}/reschedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 调整事项排期（支持干跑预览或原子级联顺延后置依赖任务） */
+        post: operations["rescheduleItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dependencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出当前用户两端均可见的事项前置依赖关系 */
+        get: operations["listDependencies"];
+        put?: never;
+        /** 创建事项前置依赖（严格校验双端权限与 DAG 无环） */
+        post: operations["createDependency"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dependencies/{dependencyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dependencyId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 解除事项前置依赖（需对两端事项拥有访问权限） */
+        delete: operations["deleteDependency"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ai/providers": {
         parameters: {
             query?: never;
@@ -718,7 +774,71 @@ export interface components {
         ItemDetail: components["schemas"]["Item"] & {
             subtasks: components["schemas"]["Item"][];
             comments: components["schemas"]["ItemComment"][];
+            dependencies_in: components["schemas"]["ItemDependency"][];
+            dependencies_out: components["schemas"]["ItemDependency"][];
             source_capture?: components["schemas"]["SourceCapture"] | null;
+        };
+        /** @enum {string} */
+        DependencyRelation: "finish_to_start" | "start_to_start" | "finish_to_finish";
+        ItemDependency: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            from_item_id: string;
+            /** Format: uuid */
+            to_item_id: string;
+            relation: components["schemas"]["DependencyRelation"];
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            from_item_title: string;
+            from_item_type: components["schemas"]["ItemType"];
+            from_item_status: components["schemas"]["ItemStatus"];
+            to_item_title: string;
+            to_item_type: components["schemas"]["ItemType"];
+            to_item_status: components["schemas"]["ItemStatus"];
+        };
+        DependencyListResponse: {
+            dependencies: components["schemas"]["ItemDependency"][];
+        };
+        CreateDependencyRequest: {
+            /** Format: uuid */
+            from_item_id: string;
+            /** Format: uuid */
+            to_item_id: string;
+            relation?: components["schemas"]["DependencyRelation"];
+        };
+        RescheduleItemRequest: {
+            /** Format: date-time */
+            start_at?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+            time_precision?: components["schemas"]["TimePrecision"];
+            status?: components["schemas"]["ItemStatus"];
+            /** @default false */
+            cascade_dependents: boolean;
+            /** @default false */
+            dry_run: boolean;
+        };
+        CascadeItemChange: {
+            /** Format: uuid */
+            item_id: string;
+            title: string;
+            /** Format: date-time */
+            old_start_at: string | null;
+            /** Format: date-time */
+            old_due_at: string | null;
+            /** Format: date-time */
+            new_start_at: string | null;
+            /** Format: date-time */
+            new_due_at: string | null;
+            shift_seconds: number;
+        };
+        RescheduleItemResponse: {
+            item: components["schemas"]["Item"];
+            dry_run: boolean;
+            cascaded: components["schemas"]["CascadeItemChange"][];
         };
         ItemListResponse: {
             items: components["schemas"]["Item"][];
@@ -2014,6 +2134,189 @@ export interface operations {
                 };
             };
             /** @description 事项或备注不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rescheduleItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RescheduleItemRequest"];
+            };
+        };
+        responses: {
+            /** @description 排期结果或干跑级联预览 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RescheduleItemResponse"];
+                };
+            };
+            /** @description 排期参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 事项不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listDependencies: {
+        parameters: {
+            query?: {
+                scope?: "all" | "personal" | "shared";
+                project_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 前置依赖列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DependencyListResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createDependency: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDependencyRequest"];
+            };
+        };
+        responses: {
+            /** @description 前置依赖已创建 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemDependency"];
+                };
+            };
+            /** @description 参数非法或自依赖 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 前置或后置事项不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 依赖已存在或构成循环依赖（DEPENDENCY_CYCLE） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteDependency: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dependencyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 依赖已解除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 依赖不存在或无访问权限 */
             404: {
                 headers: {
                     [name: string]: unknown;

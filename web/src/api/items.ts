@@ -17,6 +17,13 @@ export type BatchItemsRequest = components["schemas"]["BatchItemsRequest"];
 export type BatchItemsPatch = components["schemas"]["BatchItemsPatch"];
 export type BatchItemsResponse = components["schemas"]["BatchItemsResponse"];
 export type CreateItemCommentRequest = components["schemas"]["CreateItemCommentRequest"];
+export type DependencyRelation = components["schemas"]["DependencyRelation"];
+export type ItemDependency = components["schemas"]["ItemDependency"];
+export type DependencyListResponse = components["schemas"]["DependencyListResponse"];
+export type CreateDependencyRequest = components["schemas"]["CreateDependencyRequest"];
+export type RescheduleItemRequest = components["schemas"]["RescheduleItemRequest"];
+export type CascadeItemChange = components["schemas"]["CascadeItemChange"];
+export type RescheduleItemResponse = components["schemas"]["RescheduleItemResponse"];
 
 export interface ItemsQueryParams {
   scope?: "all" | "personal" | "shared";
@@ -50,6 +57,8 @@ export const itemKeys = {
   list: (params: ItemsQueryParams) => [...itemKeys.lists(), params] as const,
   details: () => [...itemKeys.all, "detail"] as const,
   detail: (itemId: string) => [...itemKeys.details(), itemId] as const,
+  dependencies: (params?: { scope?: string; project_id?: string }) =>
+    ["dependencies", params ?? {}] as const,
 };
 
 function buildItemsQueryString(params: ItemsQueryParams): string {
@@ -250,6 +259,65 @@ export function useDeleteItemCommentMutation() {
       apiRequest<void>(`/items/${itemId}/comments/${commentId}`, { method: "DELETE" }),
     onSuccess: (_data, vars) => {
       void queryClient.invalidateQueries({ queryKey: itemKeys.detail(vars.itemId) });
+    },
+  });
+}
+
+export function useDependenciesQuery(params: { scope?: "all" | "personal" | "shared"; project_id?: string }, enabled = true) {
+  return useQuery({
+    queryKey: itemKeys.dependencies(params),
+    queryFn: async () => {
+      const qs = new URLSearchParams();
+      if (params.scope) qs.set("scope", params.scope);
+      if (params.project_id) qs.set("project_id", params.project_id);
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      const res = await apiRequest<DependencyListResponse>(`/dependencies${suffix}`);
+      return res.dependencies;
+    },
+    enabled,
+  });
+}
+
+export function useCreateDependencyMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateDependencyRequest) =>
+      apiRequest<ItemDependency>("/dependencies", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (created) => {
+      void queryClient.invalidateQueries({ queryKey: ["dependencies"] });
+      void queryClient.invalidateQueries({ queryKey: itemKeys.detail(created.from_item_id) });
+      void queryClient.invalidateQueries({ queryKey: itemKeys.detail(created.to_item_id) });
+    },
+  });
+}
+
+export function useDeleteDependencyMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ dependencyId }: { dependencyId: string }) =>
+      apiRequest<void>(`/dependencies/${dependencyId}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["dependencies"] });
+      void queryClient.invalidateQueries({ queryKey: itemKeys.details() });
+    },
+  });
+}
+
+export function useRescheduleItemMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ itemId, payload }: { itemId: string; payload: RescheduleItemRequest }) =>
+      apiRequest<RescheduleItemResponse>(`/items/${itemId}/reschedule`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (res) => {
+      if (!res.dry_run) {
+        void queryClient.invalidateQueries({ queryKey: itemKeys.all });
+      }
     },
   });
 }

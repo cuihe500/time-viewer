@@ -195,11 +195,45 @@ func (s *Service) GetDetail(ctx context.Context, userID, itemID uuid.UUID) (Deta
 		}
 	}
 
+	depRows, err := s.queries.ListItemDependenciesByItemForUser(ctx, sqlcgen.ListItemDependenciesByItemForUserParams{
+		FromItemID: itemID,
+		UserID:     userID,
+	})
+	if err != nil {
+		return Detail{}, fmt.Errorf("list item dependencies for user: %w", err)
+	}
+	depsIn := make([]Dependency, 0)
+	depsOut := make([]Dependency, 0)
+	for _, dr := range depRows {
+		dep := Dependency{
+			ID:             dr.ID,
+			FromItemID:     dr.FromItemID,
+			ToItemID:       dr.ToItemID,
+			Relation:       dr.Relation,
+			CreatedBy:      dr.CreatedBy,
+			CreatedAt:      dr.CreatedAt,
+			FromItemTitle:  dr.FromItemTitle,
+			FromItemType:   dr.FromItemType,
+			FromItemStatus: dr.FromItemStatus,
+			ToItemTitle:    dr.ToItemTitle,
+			ToItemType:     dr.ToItemType,
+			ToItemStatus:   dr.ToItemStatus,
+		}
+		if dr.ToItemID == itemID {
+			depsIn = append(depsIn, dep)
+		}
+		if dr.FromItemID == itemID {
+			depsOut = append(depsOut, dep)
+		}
+	}
+
 	return Detail{
-		Item:          mapGetRowToItem(row),
-		Subtasks:      subtasks,
-		Comments:      comments,
-		SourceCapture: sourceCapture,
+		Item:            mapGetRowToItem(row),
+		Subtasks:        subtasks,
+		Comments:        comments,
+		DependenciesIn:  depsIn,
+		DependenciesOut: depsOut,
+		SourceCapture:   sourceCapture,
 	}, nil
 }
 

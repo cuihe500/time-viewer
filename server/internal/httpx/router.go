@@ -90,8 +90,14 @@ func NewRouter(deps RouterDeps) http.Handler {
 				ir.Get("/{itemId}", itemHandler.HandleGet)
 				ir.Patch("/{itemId}", itemHandler.HandleUpdate)
 				ir.Delete("/{itemId}", itemHandler.HandleDelete)
+				ir.Post("/{itemId}/reschedule", itemHandler.HandleReschedule)
 				ir.Post("/{itemId}/comments", itemHandler.HandleCreateComment)
 				ir.Delete("/{itemId}/comments/{commentId}", itemHandler.HandleDeleteComment)
+			})
+			authed.Route("/dependencies", func(dr chi.Router) {
+				dr.Get("/", itemHandler.HandleListDependencies)
+				dr.Post("/", itemHandler.HandleCreateDependency)
+				dr.Delete("/{dependencyId}", itemHandler.HandleDeleteDependency)
 			})
 			authed.Route("/ai", func(air chi.Router) {
 				air.Get("/providers", aiHandler.HandleListProviders)

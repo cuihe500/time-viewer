@@ -277,6 +277,139 @@ func (h *Handler) HandleDeleteComment(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type dependencyListResponse struct {
+	Dependencies []Dependency `json:"dependencies"`
+}
+
+// HandleReschedule handles POST /api/v1/items/{itemId}/reschedule.
+func (h *Handler) HandleReschedule(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未登录")
+		return
+	}
+
+	itemID, err := uuid.Parse(chi.URLParam(r, "itemId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "事项 ID 格式不正确")
+		return
+	}
+
+	var req RescheduleInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求体 JSON 格式不正确")
+		return
+	}
+
+	res, err := h.svc.Reschedule(r.Context(), user.ID, itemID, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidInput):
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		case errors.Is(err, ErrNotFound):
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "事项不存在或无访问权限")
+		default:
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "调整排期失败")
+		}
+		return
+	}
+
+	writeJSON(w, http.StatusOK, res)
+}
+
+// HandleListDependencies handles GET /api/v1/dependencies.
+func (h *Handler) HandleListDependencies(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未登录")
+		return
+	}
+
+	q := r.URL.Query()
+	scope := strings.TrimSpace(q.Get("scope"))
+	var projectID *uuid.UUID
+	if rawPID := strings.TrimSpace(q.Get("project_id")); rawPID != "" {
+		pid, err := uuid.Parse(rawPID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "project_id 格式不正确")
+			return
+		}
+		projectID = &pid
+	}
+
+	deps, err := h.svc.ListDependencies(r.Context(), user.ID, scope, projectID)
+	if err != nil {
+		if errors.Is(err, ErrInvalidInput) {
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询前置依赖失败")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, dependencyListResponse{Dependencies: deps})
+}
+
+// HandleCreateDependency handles POST /api/v1/dependencies.
+func (h *Handler) HandleCreateDependency(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未登录")
+		return
+	}
+
+	var req CreateDependencyInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求体 JSON 格式不正确")
+		return
+	}
+
+	dep, err := h.svc.CreateDependency(r.Context(), user.ID, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidInput):
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		case errors.Is(err, ErrNotFound):
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "前置或后置事项不存在或无访问权限")
+		case errors.Is(err, ErrDependencyCycle):
+			writeError(w, http.StatusConflict, "DEPENDENCY_CYCLE", "该依赖会形成循环依赖，已被拦截")
+		case errors.Is(err, ErrConflict):
+			writeError(w, http.StatusConflict, "CONFLICT", "该前置依赖关系已存在")
+		default:
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "创建前置依赖失败")
+		}
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, dep)
+}
+
+// HandleDeleteDependency handles DELETE /api/v1/dependencies/{dependencyId}.
+func (h *Handler) HandleDeleteDependency(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未登录")
+		return
+	}
+
+	depID, err := uuid.Parse(chi.URLParam(r, "dependencyId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "依赖 ID 格式不正确")
+		return
+	}
+
+	if err := h.svc.DeleteDependency(r.Context(), user.ID, depID); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "依赖不存在或无访问权限")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "删除前置依赖失败")
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func parseListFilter(r *http.Request, currentUserID uuid.UUID) (ListFilter, error) {
 	q := r.URL.Query()
 	filter := ListFilter{

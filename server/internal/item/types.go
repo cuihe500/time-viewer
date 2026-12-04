@@ -141,9 +141,11 @@ type SourceCapture struct {
 // Detail matches docs/openapi.yaml#/components/schemas/ItemDetail.
 type Detail struct {
 	Item
-	Subtasks      []Item         `json:"subtasks"`
-	Comments      []Comment      `json:"comments"`
-	SourceCapture *SourceCapture `json:"source_capture"`
+	Subtasks        []Item         `json:"subtasks"`
+	Comments        []Comment      `json:"comments"`
+	DependenciesIn  []Dependency   `json:"dependencies_in"`
+	DependenciesOut []Dependency   `json:"dependencies_out"`
+	SourceCapture   *SourceCapture `json:"source_capture"`
 }
 
 // ListFilter represents validated query parameters for GET /api/v1/items.

@@ -9,6 +9,7 @@ import {
 import type { Project } from "@/api/projects";
 import { ItemCheckButton, ItemStarButton, ItemTypeBadge } from "@/components/ItemBadges";
 import { ItemCommentsSection } from "@/components/ItemCommentsSection";
+import { ItemDependenciesSection } from "@/components/ItemDependenciesSection";
 import { ItemDetailFields } from "@/components/ItemDetailFields";
 import { ItemSourceCaptureSection } from "@/components/ItemSourceCaptureSection";
 import { ItemSubtasksSection } from "@/components/ItemSubtasksSection";
@@ -18,11 +19,13 @@ export function ItemDetailDrawer({
   itemId,
   projects,
   currentUserId,
+  onSelectItem,
   onClose,
 }: {
   itemId: string;
   projects: Project[];
   currentUserId: string;
+  onSelectItem?: (itemId: string) => void;
   onClose: () => void;
 }) {
   const detailQuery = useItemDetailQuery(itemId);
@@ -157,6 +160,13 @@ export function ItemDetailDrawer({
                   subtasks={item.subtasks}
                 />
               )}
+
+              <ItemDependenciesSection
+                itemId={item.id}
+                dependenciesIn={item.dependencies_in}
+                dependenciesOut={item.dependencies_out}
+                onSelectItem={onSelectItem}
+              />
 
               <ItemSourceCaptureSection
                 captureId={item.capture_id}

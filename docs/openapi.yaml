@@ -794,6 +794,145 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /items/{itemId}/reschedule:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    post:
+      tags: [Items]
+      operationId: rescheduleItem
+      summary: 调整事项排期（支持干跑预览或原子级联顺延后置依赖任务）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RescheduleItemRequest'
+      responses:
+        '200':
+          description: 排期结果或干跑级联预览
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RescheduleItemResponse'
+        '400':
+          description: 排期参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 事项不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /dependencies:
+    get:
+      tags: [Items]
+      operationId: listDependencies
+      summary: 列出当前用户两端均可见的事项前置依赖关系
+      parameters:
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [all, personal, shared]
+            default: all
+        - name: project_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 前置依赖列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DependencyListResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [Items]
+      operationId: createDependency
+      summary: 创建事项前置依赖（严格校验双端权限与 DAG 无环）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDependencyRequest'
+      responses:
+        '201':
+          description: 前置依赖已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemDependency'
+        '400':
+          description: 参数非法或自依赖
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 前置或后置事项不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 依赖已存在或构成循环依赖（DEPENDENCY_CYCLE）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /dependencies/{dependencyId}:
+    parameters:
+      - name: dependencyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Items]
+      operationId: deleteDependency
+      summary: 解除事项前置依赖（需对两端事项拥有访问权限）
+      responses:
+        '204':
+          description: 依赖已解除
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 依赖不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /ai/providers:
     get:
       tags: [AI]
@@ -1653,7 +1792,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/Item'
         - type: object
-          required: [subtasks, comments]
+          required: [subtasks, comments, dependencies_in, dependencies_out]
           properties:
             subtasks:
               type: array
@@ -1663,10 +1802,153 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/ItemComment'
+            dependencies_in:
+              type: array
+              items:
+                $ref: '#/components/schemas/ItemDependency'
+            dependencies_out:
+              type: array
+              items:
+                $ref: '#/components/schemas/ItemDependency'
             source_capture:
               oneOf:
                 - $ref: '#/components/schemas/SourceCapture'
                 - type: 'null'
+
+    DependencyRelation:
+      type: string
+      enum: [finish_to_start, start_to_start, finish_to_finish]
+
+    ItemDependency:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - from_item_id
+        - to_item_id
+        - relation
+        - created_by
+        - created_at
+        - from_item_title
+        - from_item_type
+        - from_item_status
+        - to_item_title
+        - to_item_type
+        - to_item_status
+      properties:
+        id:
+          type: string
+          format: uuid
+        from_item_id:
+          type: string
+          format: uuid
+        to_item_id:
+          type: string
+          format: uuid
+        relation:
+          $ref: '#/components/schemas/DependencyRelation'
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        from_item_title:
+          type: string
+        from_item_type:
+          $ref: '#/components/schemas/ItemType'
+        from_item_status:
+          $ref: '#/components/schemas/ItemStatus'
+        to_item_title:
+          type: string
+        to_item_type:
+          $ref: '#/components/schemas/ItemType'
+        to_item_status:
+          $ref: '#/components/schemas/ItemStatus'
+
+    DependencyListResponse:
+      type: object
+      additionalProperties: false
+      required: [dependencies]
+      properties:
+        dependencies:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemDependency'
+
+    CreateDependencyRequest:
+      type: object
+      additionalProperties: false
+      required: [from_item_id, to_item_id]
+      properties:
+        from_item_id:
+          type: string
+          format: uuid
+        to_item_id:
+          type: string
+          format: uuid
+        relation:
+          $ref: '#/components/schemas/DependencyRelation'
+
+    RescheduleItemRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        start_at:
+          type: [string, 'null']
+          format: date-time
+        due_at:
+          type: [string, 'null']
+          format: date-time
+        time_precision:
+          $ref: '#/components/schemas/TimePrecision'
+        status:
+          $ref: '#/components/schemas/ItemStatus'
+        cascade_dependents:
+          type: boolean
+          default: false
+        dry_run:
+          type: boolean
+          default: false
+
+    CascadeItemChange:
+      type: object
+      additionalProperties: false
+      required: [item_id, title, old_start_at, old_due_at, new_start_at, new_due_at, shift_seconds]
+      properties:
+        item_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        old_start_at:
+          type: [string, 'null']
+          format: date-time
+        old_due_at:
+          type: [string, 'null']
+          format: date-time
+        new_start_at:
+          type: [string, 'null']
+          format: date-time
+        new_due_at:
+          type: [string, 'null']
+          format: date-time
+        shift_seconds:
+          type: integer
+
+    RescheduleItemResponse:
+      type: object
+      additionalProperties: false
+      required: [item, dry_run, cascaded]
+      properties:
+        item:
+          $ref: '#/components/schemas/Item'
+        dry_run:
+          type: boolean
+        cascaded:
+          type: array
+          items:
+            $ref: '#/components/schemas/CascadeItemChange'
 
     ItemListResponse:
       type: object
