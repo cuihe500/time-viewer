@@ -19,6 +19,7 @@ SELECT
     p.owner_id,
     COALESCE(CASE WHEN pm.role = 'owner' THEN p.invite_code ELSE '' END, '')::text AS invite_code,
     pm.role AS my_role,
+    pm.muted AS my_muted,
     p.created_at,
     p.updated_at
 FROM projects p
@@ -37,6 +38,7 @@ SELECT
     p.owner_id,
     COALESCE(CASE WHEN pm.role = 'owner' THEN p.invite_code ELSE '' END, '')::text AS invite_code,
     pm.role AS my_role,
+    pm.muted AS my_muted,
     p.created_at,
     p.updated_at
 FROM projects p

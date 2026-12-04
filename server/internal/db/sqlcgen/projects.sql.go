@@ -135,6 +135,7 @@ SELECT
     p.owner_id,
     COALESCE(CASE WHEN pm.role = 'owner' THEN p.invite_code ELSE '' END, '')::text AS invite_code,
     pm.role AS my_role,
+    pm.muted AS my_muted,
     p.created_at,
     p.updated_at
 FROM projects p
@@ -157,6 +158,7 @@ type GetUserProjectRow struct {
 	OwnerID    uuid.UUID `json:"owner_id"`
 	InviteCode string    `json:"invite_code"`
 	MyRole     string    `json:"my_role"`
+	MyMuted    bool      `json:"my_muted"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
@@ -174,6 +176,7 @@ func (q *Queries) GetUserProject(ctx context.Context, arg GetUserProjectParams) 
 		&i.OwnerID,
 		&i.InviteCode,
 		&i.MyRole,
+		&i.MyMuted,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -311,6 +314,7 @@ SELECT
     p.owner_id,
     COALESCE(CASE WHEN pm.role = 'owner' THEN p.invite_code ELSE '' END, '')::text AS invite_code,
     pm.role AS my_role,
+    pm.muted AS my_muted,
     p.created_at,
     p.updated_at
 FROM projects p
@@ -329,6 +333,7 @@ type ListUserProjectsRow struct {
 	OwnerID    uuid.UUID `json:"owner_id"`
 	InviteCode string    `json:"invite_code"`
 	MyRole     string    `json:"my_role"`
+	MyMuted    bool      `json:"my_muted"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
@@ -352,6 +357,7 @@ func (q *Queries) ListUserProjects(ctx context.Context, userID uuid.UUID) ([]Lis
 			&i.OwnerID,
 			&i.InviteCode,
 			&i.MyRole,
+			&i.MyMuted,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {

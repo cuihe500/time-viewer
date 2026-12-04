@@ -9,6 +9,7 @@ import (
 	"github.com/cuihe500/time-viewer/server/internal/auth"
 	"github.com/cuihe500/time-viewer/server/internal/item"
 	"github.com/cuihe500/time-viewer/server/internal/project"
+	"github.com/cuihe500/time-viewer/server/internal/reminder"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
@@ -26,6 +27,7 @@ type RouterDeps struct {
 	Project    *project.Service
 	Item       *item.Service
 	AI         *ai.Service
+	Reminder   *reminder.Service
 	WebHandler http.Handler
 }
 
@@ -50,6 +52,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	projectHandler := project.NewHandler(deps.Project)
 	itemHandler := item.NewHandler(deps.Item)
 	aiHandler := ai.NewHandler(deps.AI)
+	reminderHandler := reminder.NewHandler(deps.Reminder)
 
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Get("/health", handleHealth(deps))
@@ -81,6 +84,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 				pr.Patch("/{projectId}", projectHandler.HandleUpdate)
 				pr.Delete("/{projectId}", projectHandler.HandleDelete)
 				pr.Post("/{projectId}/invite-code/rotate", projectHandler.HandleRotateInviteCode)
+				pr.Patch("/{projectId}/mute", projectHandler.HandleSetMute)
 				pr.Delete("/{projectId}/members/{userId}", projectHandler.HandleRemoveMember)
 			})
 			authed.Route("/items", func(ir chi.Router) {
@@ -91,6 +95,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 				ir.Patch("/{itemId}", itemHandler.HandleUpdate)
 				ir.Delete("/{itemId}", itemHandler.HandleDelete)
 				ir.Post("/{itemId}/reschedule", itemHandler.HandleReschedule)
+				ir.Get("/{itemId}/reminders", reminderHandler.HandleListItemReminders)
+				ir.Post("/{itemId}/reminders", reminderHandler.HandleCreateItemReminder)
 				ir.Post("/{itemId}/comments", itemHandler.HandleCreateComment)
 				ir.Delete("/{itemId}/comments/{commentId}", itemHandler.HandleDeleteComment)
 			})
@@ -98,6 +104,17 @@ func NewRouter(deps RouterDeps) http.Handler {
 				dr.Get("/", itemHandler.HandleListDependencies)
 				dr.Post("/", itemHandler.HandleCreateDependency)
 				dr.Delete("/{dependencyId}", itemHandler.HandleDeleteDependency)
+			})
+			authed.Route("/notification-channels", func(nc chi.Router) {
+				nc.Get("/", reminderHandler.HandleListChannels)
+				nc.Post("/", reminderHandler.HandleCreateChannel)
+				nc.Patch("/{channelId}", reminderHandler.HandleUpdateChannel)
+				nc.Delete("/{channelId}", reminderHandler.HandleDeleteChannel)
+				nc.Post("/{channelId}/test", reminderHandler.HandleTestChannel)
+			})
+			authed.Route("/reminders", func(rr chi.Router) {
+				rr.Get("/", reminderHandler.HandleListReminders)
+				rr.Delete("/{reminderId}", reminderHandler.HandleDeleteReminder)
 			})
 			authed.Route("/ai", func(air chi.Router) {
 				air.Get("/providers", aiHandler.HandleListProviders)

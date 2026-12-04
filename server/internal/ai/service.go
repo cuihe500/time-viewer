@@ -892,6 +892,24 @@ func (s *Service) ConfirmCapture(ctx context.Context, userID, captureID uuid.UUI
 		}
 		parentCreated.SubtaskTotal = subtaskCount
 		createdItems = append(createdItems, parentCreated)
+
+		// Auto-persist AI-suggested reminder if ai_meta.remind_at is a valid timestamp.
+		if rawRemind, ok := it.AIMeta["remind_at"].(string); ok && strings.TrimSpace(rawRemind) != "" {
+			if remindAt, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(rawRemind)); parseErr == nil {
+				trig := "scheduled"
+				if parentCreated.Type == item.TypeFollowup {
+					trig = "followup_nudge"
+				}
+				_, _ = qtx.CreateReminder(ctx, sqlcgen.CreateReminderParams{
+					ItemID:      parentCreated.ID,
+					UserID:      userID,
+					RemindAt:    remindAt.UTC(),
+					TriggerType: trig,
+					Message:     "AI 智能建议提醒",
+					MaxAttempts: 3,
+				})
+			}
+		}
 	}
 
 	confirmedRow, err := qtx.MarkCaptureConfirmed(ctx, sqlcgen.MarkCaptureConfirmedParams{

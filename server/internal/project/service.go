@@ -52,6 +52,7 @@ type Project struct {
 	OwnerID    uuid.UUID `json:"owner_id"`
 	InviteCode *string   `json:"invite_code"`
 	MyRole     string    `json:"my_role"`
+	MyMuted    bool      `json:"my_muted"`
 	Members    []Member  `json:"members"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
@@ -134,6 +135,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID) ([]Project, error)
 			OwnerID:    r.OwnerID,
 			InviteCode: optionalInviteCode(r.InviteCode),
 			MyRole:     r.MyRole,
+			MyMuted:    r.MyMuted,
 			Members:    members,
 			CreatedAt:  r.CreatedAt,
 			UpdatedAt:  r.UpdatedAt,
@@ -190,10 +192,30 @@ func (s *Service) Get(ctx context.Context, userID, projectID uuid.UUID) (Project
 		OwnerID:    row.OwnerID,
 		InviteCode: optionalInviteCode(row.InviteCode),
 		MyRole:     row.MyRole,
+		MyMuted:    row.MyMuted,
 		Members:    members,
 		CreatedAt:  row.CreatedAt,
 		UpdatedAt:  row.UpdatedAt,
 	}, nil
+}
+
+// SetMute toggles collaborative notification mute for userID inside projectID.
+func (s *Service) SetMute(ctx context.Context, userID, projectID uuid.UUID, muted bool) (Project, error) {
+	if s.pool == nil {
+		return Project{}, fmt.Errorf("database not configured")
+	}
+	affected, err := s.queries.UpdateProjectMemberMute(ctx, sqlcgen.UpdateProjectMemberMuteParams{
+		ProjectID: projectID,
+		UserID:    userID,
+		Muted:     muted,
+	})
+	if err != nil {
+		return Project{}, fmt.Errorf("update project member mute: %w", err)
+	}
+	if affected == 0 {
+		return Project{}, ErrNotFound
+	}
+	return s.Get(ctx, userID, projectID)
 }
 
 // Create creates a new personal or shared project owned by userID.

@@ -498,44 +498,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/captures/{captureId}/audio": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                captureId: components["parameters"]["CaptureId"];
-            };
-            cookie?: never;
-        };
-        /** 获取原始语音附件流（仅本人可见） */
-        get: operations["getCaptureAudio"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/captures/{captureId}/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                captureId: components["parameters"]["CaptureId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 确认预览条目并原子事务批量写入 items（含 1 级子任务与 capture_id 溯源） */
-        post: operations["confirmCapture"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/captures/{captureId}/discard": {
         parameters: {
             query?: never;
@@ -550,6 +512,138 @@ export interface paths {
         /** 放弃当前拆解预览 */
         post: operations["discardCapture"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{projectId}/mute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 设置当前用户在指定项目下的协作通知免打扰状态 */
+        patch: operations["setProjectMute"];
+        trace?: never;
+    };
+    "/notification-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出当前用户配置的多通道推送（脱敏） */
+        get: operations["listNotificationChannels"];
+        put?: never;
+        /** 新增推送通道（密钥经 AES-GCM 加密落库） */
+        post: operations["createNotificationChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notification-channels/{channelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除推送通道 */
+        delete: operations["deleteNotificationChannel"];
+        options?: never;
+        head?: never;
+        /** 更新推送通道名称、启停状态或配置（空凭据保留原密文） */
+        patch: operations["updateNotificationChannel"];
+        trace?: never;
+    };
+    "/notification-channels/{channelId}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 向指定通道发送一条测试提醒以验证连通性 */
+        post: operations["testNotificationChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取当前用户的提醒列表及近期投递日志 */
+        get: operations["listReminders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/{itemId}/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        /** 获取指定事项下当前用户的提醒列表 */
+        get: operations["listItemReminders"];
+        put?: never;
+        /** 为指定事项创建定时提醒 */
+        post: operations["createItemReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminders/{reminderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reminderId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 取消或删除当前用户的单条提醒 */
+        delete: operations["deleteReminder"];
         options?: never;
         head?: never;
         patch?: never;
@@ -662,6 +756,7 @@ export interface components {
             owner_id: string;
             invite_code?: string | null;
             my_role: components["schemas"]["ProjectRole"];
+            my_muted?: boolean;
             members: components["schemas"]["ProjectMember"][];
             /** Format: date-time */
             created_at: string;
@@ -1066,6 +1161,116 @@ export interface components {
         ConfirmCaptureResponse: {
             capture: components["schemas"]["Capture"];
             items: components["schemas"]["Item"][];
+        };
+        SetProjectMuteRequest: {
+            muted: boolean;
+        };
+        /** @enum {string} */
+        NotificationChannelType: "bark" | "wecom" | "feishu" | "dingtalk" | "serverchan" | "pushplus" | "webhook";
+        NotificationChannelConfigInput: {
+            url?: string;
+            device_key?: string;
+            group?: string;
+            secret?: string;
+            token?: string;
+            headers?: {
+                [key: string]: string;
+            };
+            body_template?: string;
+        };
+        NotificationChannel: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            channel_type: components["schemas"]["NotificationChannelType"];
+            enabled: boolean;
+            target_masked: string;
+            has_secret: boolean;
+            group: string;
+            has_custom_headers: boolean;
+            has_body_template: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        NotificationChannelListResponse: {
+            channels: components["schemas"]["NotificationChannel"][];
+        };
+        CreateNotificationChannelRequest: {
+            name: string;
+            channel_type: components["schemas"]["NotificationChannelType"];
+            enabled?: boolean;
+            config: components["schemas"]["NotificationChannelConfigInput"];
+        };
+        UpdateNotificationChannelRequest: {
+            name?: string;
+            enabled?: boolean;
+            config?: components["schemas"]["NotificationChannelConfigInput"];
+        };
+        TestNotificationChannelResponse: {
+            ok: boolean;
+            http_status: number;
+            latency_ms: number;
+            message: string;
+        };
+        /** @enum {string} */
+        ReminderTriggerType: "scheduled" | "followup_nudge" | "recurring" | "collab_change";
+        /** @enum {string} */
+        ReminderStatus: "pending" | "sending" | "sent" | "failed" | "cancelled";
+        Reminder: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            item_id: string;
+            item_title: string;
+            item_type: components["schemas"]["ItemType"];
+            item_status: components["schemas"]["ItemStatus"];
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            project_color: string;
+            /** Format: date-time */
+            remind_at: string;
+            trigger_type: components["schemas"]["ReminderTriggerType"];
+            message: string;
+            status: components["schemas"]["ReminderStatus"];
+            attempts: number;
+            max_attempts: number;
+            last_error: string;
+            /** Format: date-time */
+            sent_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ReminderDeliveryLog: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            reminder_id?: string | null;
+            /** Format: uuid */
+            channel_id?: string | null;
+            channel_type: string;
+            channel_name: string;
+            /** @enum {string} */
+            status: "sent" | "failed";
+            http_status: number;
+            error_message: string;
+            /** Format: date-time */
+            delivered_at: string;
+        };
+        ReminderListResponse: {
+            reminders: components["schemas"]["Reminder"][];
+        };
+        ReminderCenterResponse: {
+            reminders: components["schemas"]["Reminder"][];
+            delivery_logs: components["schemas"]["ReminderDeliveryLog"][];
+        };
+        CreateReminderRequest: {
+            /** Format: date-time */
+            remind_at: string;
+            trigger_type?: components["schemas"]["ReminderTriggerType"];
+            message?: string;
         };
     };
     responses: never;
@@ -2652,99 +2857,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-        };
-    };
-    getCaptureAudio: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                captureId: components["parameters"]["CaptureId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 音频二进制流 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "audio/*": string;
-                };
-            };
-            /** @description 未登录 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description 捕获记录或音频不存在，或无访问权限 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    confirmCapture: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                captureId: components["parameters"]["CaptureId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ConfirmCaptureRequest"];
-            };
-        };
-        responses: {
-            /** @description 已确认并批量入库 */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConfirmCaptureResponse"];
-                };
-            };
-            /** @description 条目参数非法或 capture 状态不可确认 */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description 未登录 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description 捕获记录或目标项目不存在，或无访问权限 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
             /** @description 该捕获记录已确认入库，禁止重复提交 */
             409: {
                 headers: {
@@ -2795,6 +2907,415 @@ export interface operations {
                 };
             };
             /** @description 捕获记录不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setProjectMute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProjectMuteRequest"];
+            };
+        };
+        responses: {
+            /** @description 免打扰状态已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 项目不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listNotificationChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 推送通道列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannelListResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateNotificationChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description 推送通道已创建 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannel"];
+                };
+            };
+            /** @description 通道配置非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 通道已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 通道不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateNotificationChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description 通道已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannel"];
+                };
+            };
+            /** @description 参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 通道不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    testNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 测试发送结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestNotificationChannelResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 通道不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listReminders: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["ReminderStatus"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 提醒列表与近期投递记录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderCenterResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listItemReminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 事项提醒列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderListResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 事项不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createItemReminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReminderRequest"];
+            };
+        };
+        responses: {
+            /** @description 提醒已创建 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reminder"];
+                };
+            };
+            /** @description 参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 事项不存在或无访问权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteReminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reminderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 提醒已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 提醒不存在或无访问权限 */
             404: {
                 headers: {
                     [name: string]: unknown;

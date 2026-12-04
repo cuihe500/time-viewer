@@ -14,6 +14,8 @@ import { type Project, useProjectsQuery } from "@/api/projects";
 import { AICaptureModal } from "@/components/AICaptureModal";
 import { AIProviderSettingsModal } from "@/components/AIProviderSettingsModal";
 import { ItemDetailDrawer } from "@/components/ItemDetailDrawer";
+import { NotificationCenterPopover } from "@/components/NotificationCenterPopover";
+import { NotificationChannelsModal } from "@/components/NotificationChannelsModal";
 import { ProjectDetailModal } from "@/components/ProjectDetailModal";
 import { CreateProjectModal, JoinProjectModal } from "@/components/ProjectModals";
 import { QuickCreateItemModal } from "@/components/QuickCreateItemModal";
@@ -67,6 +69,7 @@ export function AppShell({ user }: { user: User }) {
   const [joinModalOpen, setJoinModalOpen] = useState(false);
   const [detailProjectId, setDetailProjectId] = useState<string | null>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [channelsModalOpen, setChannelsModalOpen] = useState(false);
 
   const detailProject = projects.find((p) => p.id === detailProjectId) ?? null;
   const activeProject =
@@ -198,6 +201,11 @@ export function AppShell({ user }: { user: User }) {
             <span className={cn("h-2 w-2 rounded-full", healthDotColor)} />
             <span className="hidden sm:inline">{healthLabel}</span>
           </div>
+
+          <NotificationCenterPopover
+            onSelectItem={setSelectedItemId}
+            onOpenChannelSettings={() => setChannelsModalOpen(true)}
+          />
 
           <Button
             variant="ghost"
@@ -338,7 +346,15 @@ export function AppShell({ user }: { user: User }) {
             setUserMenuOpen(false);
             setAISettingsOpen(true);
           }}
+          onOpenNotificationSettings={() => {
+            setUserMenuOpen(false);
+            setChannelsModalOpen(true);
+          }}
         />
+      )}
+
+      {channelsModalOpen && (
+        <NotificationChannelsModal onClose={() => setChannelsModalOpen(false)} />
       )}
 
       {aiCaptureOpen && (

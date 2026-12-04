@@ -87,6 +87,17 @@ type ItemDependency struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
+type NotificationChannel struct {
+	ID              uuid.UUID `json:"id"`
+	UserID          uuid.UUID `json:"user_id"`
+	Name            string    `json:"name"`
+	ChannelType     string    `json:"channel_type"`
+	ConfigEncrypted string    `json:"config_encrypted"`
+	Enabled         bool      `json:"enabled"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
 type Project struct {
 	ID         uuid.UUID `json:"id"`
 	Name       string    `json:"name"`
@@ -105,6 +116,37 @@ type ProjectMember struct {
 	UserID    uuid.UUID `json:"user_id"`
 	Role      string    `json:"role"`
 	JoinedAt  time.Time `json:"joined_at"`
+	Muted     bool      `json:"muted"`
+}
+
+type Reminder struct {
+	ID            uuid.UUID  `json:"id"`
+	ItemID        uuid.UUID  `json:"item_id"`
+	UserID        uuid.UUID  `json:"user_id"`
+	RemindAt      time.Time  `json:"remind_at"`
+	TriggerType   string     `json:"trigger_type"`
+	Message       string     `json:"message"`
+	Status        string     `json:"status"`
+	Attempts      int16      `json:"attempts"`
+	MaxAttempts   int16      `json:"max_attempts"`
+	NextAttemptAt time.Time  `json:"next_attempt_at"`
+	LastError     string     `json:"last_error"`
+	SentAt        *time.Time `json:"sent_at"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+type ReminderDeliveryLog struct {
+	ID           uuid.UUID  `json:"id"`
+	ReminderID   *uuid.UUID `json:"reminder_id"`
+	ChannelID    *uuid.UUID `json:"channel_id"`
+	UserID       uuid.UUID  `json:"user_id"`
+	ChannelType  string     `json:"channel_type"`
+	ChannelName  string     `json:"channel_name"`
+	Status       string     `json:"status"`
+	HttpStatus   int32      `json:"http_status"`
+	ErrorMessage string     `json:"error_message"`
+	DeliveredAt  time.Time  `json:"delivered_at"`
 }
 
 type SystemInvite struct {

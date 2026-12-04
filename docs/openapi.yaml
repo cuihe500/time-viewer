@@ -1178,73 +1178,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-
-  /captures/{captureId}/audio:
-    parameters:
-      - $ref: '#/components/parameters/CaptureId'
-    get:
-      tags: [AI]
-      operationId: getCaptureAudio
-      summary: 获取原始语音附件流（仅本人可见）
-      responses:
-        '200':
-          description: 音频二进制流
-          content:
-            audio/*:
-              schema:
-                type: string
-                format: binary
-        '401':
-          description: 未登录
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: 捕获记录或音频不存在，或无访问权限
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-
-  /captures/{captureId}/confirm:
-    parameters:
-      - $ref: '#/components/parameters/CaptureId'
-    post:
-      tags: [AI]
-      operationId: confirmCapture
-      summary: 确认预览条目并原子事务批量写入 items（含 1 级子任务与 capture_id 溯源）
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ConfirmCaptureRequest'
-      responses:
-        '201':
-          description: 已确认并批量入库
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ConfirmCaptureResponse'
-        '400':
-          description: 条目参数非法或 capture 状态不可确认
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: 未登录
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: 捕获记录或目标项目不存在，或无访问权限
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: 该捕获记录已确认入库，禁止重复提交
           content:
@@ -1280,6 +1213,303 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: 捕获记录不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /projects/{projectId}/mute:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    patch:
+      tags: [Projects]
+      operationId: setProjectMute
+      summary: 设置当前用户在指定项目下的协作通知免打扰状态
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetProjectMuteRequest'
+      responses:
+        '200':
+          description: 免打扰状态已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 项目不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /notification-channels:
+    get:
+      tags: [Reminders]
+      operationId: listNotificationChannels
+      summary: 列出当前用户配置的多通道推送（脱敏）
+      responses:
+        '200':
+          description: 推送通道列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationChannelListResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [Reminders]
+      operationId: createNotificationChannel
+      summary: 新增推送通道（密钥经 AES-GCM 加密落库）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNotificationChannelRequest'
+      responses:
+        '201':
+          description: 推送通道已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationChannel'
+        '400':
+          description: 通道配置非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /notification-channels/{channelId}:
+    parameters:
+      - name: channelId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      tags: [Reminders]
+      operationId: updateNotificationChannel
+      summary: 更新推送通道名称、启停状态或配置（空凭据保留原密文）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateNotificationChannelRequest'
+      responses:
+        '200':
+          description: 通道已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationChannel'
+        '400':
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 通道不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags: [Reminders]
+      operationId: deleteNotificationChannel
+      summary: 删除推送通道
+      responses:
+        '204':
+          description: 通道已删除
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 通道不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /notification-channels/{channelId}/test:
+    parameters:
+      - name: channelId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Reminders]
+      operationId: testNotificationChannel
+      summary: 向指定通道发送一条测试提醒以验证连通性
+      responses:
+        '200':
+          description: 测试发送结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestNotificationChannelResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 通道不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /reminders:
+    get:
+      tags: [Reminders]
+      operationId: listReminders
+      summary: 获取当前用户的提醒列表及近期投递日志
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ReminderStatus'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        '200':
+          description: 提醒列表与近期投递记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReminderCenterResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /items/{itemId}/reminders:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    get:
+      tags: [Reminders]
+      operationId: listItemReminders
+      summary: 获取指定事项下当前用户的提醒列表
+      responses:
+        '200':
+          description: 事项提醒列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReminderListResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 事项不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [Reminders]
+      operationId: createItemReminder
+      summary: 为指定事项创建定时提醒
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReminderRequest'
+      responses:
+        '201':
+          description: 提醒已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reminder'
+        '400':
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 事项不存在或无访问权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /reminders/{reminderId}:
+    parameters:
+      - name: reminderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Reminders]
+      operationId: deleteReminder
+      summary: 取消或删除当前用户的单条提醒
+      responses:
+        '204':
+          description: 提醒已删除
+        '401':
+          description: 未登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 提醒不存在或无访问权限
           content:
             application/json:
               schema:
@@ -1524,6 +1754,8 @@ components:
           type: [string, 'null']
         my_role:
           $ref: '#/components/schemas/ProjectRole'
+        my_muted:
+          type: boolean
         members:
           type: array
           items:
@@ -2535,3 +2767,268 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Item'
+
+    SetProjectMuteRequest:
+      type: object
+      additionalProperties: false
+      required: [muted]
+      properties:
+        muted:
+          type: boolean
+
+    NotificationChannelType:
+      type: string
+      enum: [bark, wecom, feishu, dingtalk, serverchan, pushplus, webhook]
+
+    NotificationChannelConfigInput:
+      type: object
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+        device_key:
+          type: string
+        group:
+          type: string
+        secret:
+          type: string
+        token:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        body_template:
+          type: string
+
+    NotificationChannel:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - channel_type
+        - enabled
+        - target_masked
+        - has_secret
+        - group
+        - has_custom_headers
+        - has_body_template
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        channel_type:
+          $ref: '#/components/schemas/NotificationChannelType'
+        enabled:
+          type: boolean
+        target_masked:
+          type: string
+        has_secret:
+          type: boolean
+        group:
+          type: string
+        has_custom_headers:
+          type: boolean
+        has_body_template:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    NotificationChannelListResponse:
+      type: object
+      additionalProperties: false
+      required: [channels]
+      properties:
+        channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationChannel'
+
+    CreateNotificationChannelRequest:
+      type: object
+      additionalProperties: false
+      required: [name, channel_type, config]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        channel_type:
+          $ref: '#/components/schemas/NotificationChannelType'
+        enabled:
+          type: boolean
+        config:
+          $ref: '#/components/schemas/NotificationChannelConfigInput'
+
+    UpdateNotificationChannelRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        enabled:
+          type: boolean
+        config:
+          $ref: '#/components/schemas/NotificationChannelConfigInput'
+
+    TestNotificationChannelResponse:
+      type: object
+      additionalProperties: false
+      required: [ok, http_status, latency_ms, message]
+      properties:
+        ok:
+          type: boolean
+        http_status:
+          type: integer
+        latency_ms:
+          type: integer
+        message:
+          type: string
+
+    ReminderTriggerType:
+      type: string
+      enum: [scheduled, followup_nudge, recurring, collab_change]
+
+    ReminderStatus:
+      type: string
+      enum: [pending, sending, sent, failed, cancelled]
+
+    Reminder:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - item_id
+        - item_title
+        - item_type
+        - item_status
+        - project_id
+        - project_name
+        - project_color
+        - remind_at
+        - trigger_type
+        - message
+        - status
+        - attempts
+        - max_attempts
+        - last_error
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        item_id:
+          type: string
+          format: uuid
+        item_title:
+          type: string
+        item_type:
+          $ref: '#/components/schemas/ItemType'
+        item_status:
+          $ref: '#/components/schemas/ItemStatus'
+        project_id:
+          type: string
+          format: uuid
+        project_name:
+          type: string
+        project_color:
+          type: string
+        remind_at:
+          type: string
+          format: date-time
+        trigger_type:
+          $ref: '#/components/schemas/ReminderTriggerType'
+        message:
+          type: string
+        status:
+          $ref: '#/components/schemas/ReminderStatus'
+        attempts:
+          type: integer
+        max_attempts:
+          type: integer
+        last_error:
+          type: string
+        sent_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    ReminderDeliveryLog:
+      type: object
+      additionalProperties: false
+      required: [id, channel_type, channel_name, status, http_status, error_message, delivered_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reminder_id:
+          type: [string, 'null']
+          format: uuid
+        channel_id:
+          type: [string, 'null']
+          format: uuid
+        channel_type:
+          type: string
+        channel_name:
+          type: string
+        status:
+          type: string
+          enum: [sent, failed]
+        http_status:
+          type: integer
+        error_message:
+          type: string
+        delivered_at:
+          type: string
+          format: date-time
+
+    ReminderListResponse:
+      type: object
+      additionalProperties: false
+      required: [reminders]
+      properties:
+        reminders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reminder'
+
+    ReminderCenterResponse:
+      type: object
+      additionalProperties: false
+      required: [reminders, delivery_logs]
+      properties:
+        reminders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reminder'
+        delivery_logs:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReminderDeliveryLog'
+
+    CreateReminderRequest:
+      type: object
+      additionalProperties: false
+      required: [remind_at]
+      properties:
+        remind_at:
+          type: string
+          format: date-time
+        trigger_type:
+          $ref: '#/components/schemas/ReminderTriggerType'
+        message:
+          type: string
+          maxLength: 300

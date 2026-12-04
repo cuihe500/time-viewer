@@ -202,6 +202,43 @@ func (h *Handler) HandleRotateInviteCode(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, proj)
 }
 
+type setMuteRequest struct {
+	Muted bool `json:"muted"`
+}
+
+// HandleSetMute handles PATCH /api/v1/projects/{projectId}/mute.
+func (h *Handler) HandleSetMute(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未登录")
+		return
+	}
+
+	projectID, err := uuid.Parse(chi.URLParam(r, "projectId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "项目 ID 格式不正确")
+		return
+	}
+
+	var req setMuteRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求体 JSON 格式不正确")
+		return
+	}
+
+	proj, err := h.svc.SetMute(r.Context(), user.ID, projectID, req.Muted)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "项目不存在或无访问权限")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "更新免打扰状态失败")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, proj)
+}
+
 // HandleJoin handles POST /api/v1/projects/join.
 func (h *Handler) HandleJoin(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFromContext(r.Context())

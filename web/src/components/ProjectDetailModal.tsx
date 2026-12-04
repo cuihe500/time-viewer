@@ -1,4 +1,4 @@
-import { Check, Copy, RefreshCw, Trash2, UserMinus } from "lucide-react";
+import { Bell, BellOff, Check, Copy, RefreshCw, Trash2, UserMinus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { ApiError } from "@/api/client";
 import {
@@ -8,6 +8,7 @@ import {
   useRotateProjectInviteMutation,
   useUpdateProjectMutation,
 } from "@/api/projects";
+import { useSetProjectMuteMutation } from "@/api/reminders";
 import { ModalFrame, PROJECT_COLORS } from "@/components/ModalFrame";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -27,6 +28,7 @@ export function ProjectDetailModal({
   const deleteMutation = useDeleteProjectMutation();
   const rotateMutation = useRotateProjectInviteMutation();
   const removeMemberMutation = useRemoveProjectMemberMutation();
+  const setMuteMutation = useSetProjectMuteMutation();
 
   const [name, setName] = useState(project.name);
   const [color, setColor] = useState(project.color);
@@ -122,6 +124,35 @@ export function ProjectDetailModal({
             )}
           </div>
         </form>
+
+        {project.is_shared && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] p-3.5">
+            <div className="flex items-center gap-2 text-xs">
+              {project.my_muted ? (
+                <BellOff className="h-4 w-4 text-[var(--tv-text-subtle)]" />
+              ) : (
+                <Bell className="h-4 w-4 text-[var(--tv-primary)]" />
+              )}
+              <div>
+                <p className="font-medium text-[var(--tv-text)]">协作变更消息免打扰</p>
+                <p className="text-[11px] text-[var(--tv-text-muted)]">
+                  {project.my_muted ? "已静音，不再推送此共同项目的协作提醒" : "开启中，成员改动排期或备注时及时推送"}
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant={project.my_muted ? "primary" : "subtle"}
+              disabled={setMuteMutation.isPending}
+              onClick={() =>
+                setMuteMutation.mutate({ projectId: project.id, muted: !project.my_muted })
+              }
+            >
+              {project.my_muted ? "取消静音" : "开启静音"}
+            </Button>
+          </div>
+        )}
 
         {project.is_shared && isOwner && (
           <div className="rounded-xl border border-[var(--tv-border)] bg-[var(--tv-bg)] p-3.5">

@@ -17,6 +17,7 @@ import (
 	"github.com/cuihe500/time-viewer/server/internal/httpx"
 	"github.com/cuihe500/time-viewer/server/internal/item"
 	"github.com/cuihe500/time-viewer/server/internal/project"
+	"github.com/cuihe500/time-viewer/server/internal/reminder"
 	"github.com/cuihe500/time-viewer/server/internal/webui"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -62,11 +63,12 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	var (
-		pinger     httpx.DBPinger
-		authSvc    *auth.Service
-		projectSvc *project.Service
-		itemSvc    *item.Service
-		aiSvc      *ai.Service
+		pinger      httpx.DBPinger
+		authSvc     *auth.Service
+		projectSvc  *project.Service
+		itemSvc     *item.Service
+		aiSvc       *ai.Service
+		reminderSvc *reminder.Service
 	)
 	if pool != nil {
 		pinger = pool
@@ -101,6 +103,10 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			DefaultLLM:      defaultLLM,
 			DefaultSTT:      defaultSTT,
 		})
+		reminderSvc = reminder.NewService(pool, reminder.Options{
+			AppSecret: cfg.AppSecret,
+			Logger:    logger,
+		})
 	}
 
 	router := httpx.NewRouter(httpx.RouterDeps{
@@ -110,6 +116,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		Project:    projectSvc,
 		Item:       itemSvc,
 		AI:         aiSvc,
+		Reminder:   reminderSvc,
 		WebHandler: webui.Handler(),
 	})
 
@@ -130,6 +137,10 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 	sigCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	if reminderSvc != nil {
+		go reminderSvc.StartScheduler(sigCtx, 30*time.Second)
+	}
 
 	select {
 	case err := <-errCh:
