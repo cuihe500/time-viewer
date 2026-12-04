@@ -27,6 +27,7 @@ type Config struct {
 	SessionTTL        time.Duration
 	CookieSecure      bool
 	DefaultLLM        AIProviderEnv
+	DefaultVLM        AIProviderEnv
 	DefaultSTT        AIProviderEnv
 }
 
@@ -105,6 +106,11 @@ func LoadFromLookup(lookup func(string) (string, bool), version string) (Config,
 			BaseURL: get("AI_LLM_BASE_URL", ""),
 			Model:   get("AI_LLM_MODEL", ""),
 			APIKey:  get("AI_LLM_API_KEY", ""),
+		},
+		DefaultVLM: AIProviderEnv{
+			BaseURL: get("AI_VLM_BASE_URL", ""),
+			Model:   get("AI_VLM_MODEL", ""),
+			APIKey:  get("AI_VLM_API_KEY", ""),
 		},
 		DefaultSTT: AIProviderEnv{
 			BaseURL:  get("AI_STT_BASE_URL", ""),

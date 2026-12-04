@@ -87,12 +87,19 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		projectSvc = project.NewService(pool)
 		itemSvc = item.NewService(pool)
 
-		var defaultLLM, defaultSTT *ai.ResolvedProviderConfig
+		var defaultLLM, defaultVLM, defaultSTT *ai.ResolvedProviderConfig
 		if cfg.DefaultLLM.BaseURL != "" && cfg.DefaultLLM.Model != "" {
 			defaultLLM = &ai.ResolvedProviderConfig{
 				BaseURL: cfg.DefaultLLM.BaseURL,
 				Model:   cfg.DefaultLLM.Model,
 				APIKey:  cfg.DefaultLLM.APIKey,
+			}
+		}
+		if cfg.DefaultVLM.BaseURL != "" && cfg.DefaultVLM.Model != "" {
+			defaultVLM = &ai.ResolvedProviderConfig{
+				BaseURL: cfg.DefaultVLM.BaseURL,
+				Model:   cfg.DefaultVLM.Model,
+				APIKey:  cfg.DefaultVLM.APIKey,
 			}
 		}
 		if cfg.DefaultSTT.BaseURL != "" && cfg.DefaultSTT.Model != "" {
@@ -108,6 +115,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			StorageDir:      cfg.StorageDir,
 			DefaultTimezone: cfg.Timezone,
 			DefaultLLM:      defaultLLM,
+			DefaultVLM:      defaultVLM,
 			DefaultSTT:      defaultSTT,
 		})
 		reminderSvc = reminder.NewService(pool, reminder.Options{

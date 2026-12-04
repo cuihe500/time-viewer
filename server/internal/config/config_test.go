@@ -73,6 +73,9 @@ func TestLoadFromLookup(t *testing.T) {
 				"STORAGE_DIR":         "/data/uploads",
 				"ALLOW_OPEN_REGISTER": "true",
 				"SESSION_TTL_HOURS":   "168",
+				"AI_VLM_BASE_URL":     "https://api.example.invalid/v1",
+				"AI_VLM_MODEL":        "qwen3-vl",
+				"AI_VLM_API_KEY":      "vlm-test-key",
 			},
 			check: func(t *testing.T, cfg Config) {
 				if cfg.Port != 9090 {
@@ -89,6 +92,9 @@ func TestLoadFromLookup(t *testing.T) {
 				}
 				if !cfg.CookieSecure {
 					t.Errorf("CookieSecure = false, want true by default in production")
+				}
+				if cfg.DefaultVLM.Model != "qwen3-vl" || cfg.DefaultVLM.BaseURL != "https://api.example.invalid/v1" {
+					t.Errorf("unexpected DefaultVLM: %#v", cfg.DefaultVLM)
 				}
 			},
 		},
