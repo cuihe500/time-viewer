@@ -451,6 +451,38 @@ func (s *Service) QueryWithAI(ctx context.Context, user auth.User, input NLQuery
 	}, nil
 }
 
+// GeneratePlainText invokes the user's configured LLM for a concise plain-text response
+// (used by AI Daily Brief and Light Review insights). Returns usedAI=false if unconfigured or failed.
+func (s *Service) GeneratePlainText(ctx context.Context, userID uuid.UUID, systemPrompt, userPrompt string) (string, string, bool) {
+	if s == nil || s.pool == nil {
+		return "", "", false
+	}
+	llmCfg, err := s.resolveProviderConfig(ctx, userID, CapabilityLLM, false)
+	if err != nil {
+		return "", "", false
+	}
+	llm, err := s.factory.NewLLM(llmCfg)
+	if err != nil {
+		return "", "", false
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	resp, err := llm.ChatStructured(callCtx, ChatRequest{
+		SystemPrompt: systemPrompt,
+		UserPrompt:   userPrompt,
+		PlainText:    true,
+		Temperature:  0.3,
+	})
+	if err != nil || resp == nil || strings.TrimSpace(resp.Content) == "" {
+		return "", "", false
+	}
+	model := resp.Model
+	if strings.TrimSpace(model) == "" {
+		model = llmCfg.Model
+	}
+	return strings.TrimSpace(resp.Content), model, true
+}
+
 func (s *Service) lookupPersonItemIDs(ctx context.Context, userID uuid.UUID, personName string) map[uuid.UUID]struct{} {
 	target := strings.ToLower(strings.TrimSpace(personName))
 	if target == "" {

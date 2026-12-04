@@ -17,6 +17,7 @@ import (
 	"github.com/cuihe500/time-viewer/server/internal/httpx"
 	"github.com/cuihe500/time-viewer/server/internal/item"
 	"github.com/cuihe500/time-viewer/server/internal/people"
+	"github.com/cuihe500/time-viewer/server/internal/phase3"
 	"github.com/cuihe500/time-viewer/server/internal/project"
 	"github.com/cuihe500/time-viewer/server/internal/realtime"
 	"github.com/cuihe500/time-viewer/server/internal/reminder"
@@ -73,6 +74,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		aiSvc       *ai.Service
 		reminderSvc *reminder.Service
 		peopleSvc   *people.Service
+		phase3Svc   *phase3.Service
 		realtimeHub = realtime.NewHub()
 	)
 	if pool != nil {
@@ -113,6 +115,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			Logger:    logger,
 		})
 		peopleSvc = people.NewService(pool, itemSvc)
+		phase3Svc = phase3.NewService(pool, itemSvc, aiSvc, reminderSvc, phase3.Options{
+			AppSecret:       cfg.AppSecret,
+			DefaultTimezone: cfg.Timezone,
+			Logger:          logger,
+		})
 
 		itemSvc.SetEventHook(func(evCtx context.Context, ev item.DomainEvent) {
 			actorID := ev.ActorID
@@ -155,6 +162,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		AI:         aiSvc,
 		Reminder:   reminderSvc,
 		People:     peopleSvc,
+		Phase3:     phase3Svc,
 		Realtime:   realtimeHub,
 		WebHandler: webui.Handler(),
 	})
@@ -179,6 +187,9 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 	if reminderSvc != nil {
 		go reminderSvc.StartScheduler(sigCtx, 30*time.Second)
+	}
+	if phase3Svc != nil {
+		go phase3Svc.StartBriefScheduler(sigCtx, time.Minute)
 	}
 
 	select {

@@ -1,4 +1,6 @@
 import {
+  BarChart3,
+  CalendarPlus,
   LayoutGrid,
   Mic,
   Moon,
@@ -16,6 +18,7 @@ import { useHealthQuery } from "@/api/health";
 import { type Project, useProjectsQuery } from "@/api/projects";
 import { AICaptureModal } from "@/components/AICaptureModal";
 import { AIProviderSettingsModal } from "@/components/AIProviderSettingsModal";
+import { DailyBriefAndICalModal } from "@/components/DailyBriefAndICalModal";
 import { ItemDetailDrawer } from "@/components/ItemDetailDrawer";
 import { MobileMoreSheet } from "@/components/MobileMoreSheet";
 import { NotificationCenterPopover } from "@/components/NotificationCenterPopover";
@@ -23,6 +26,7 @@ import { NotificationChannelsModal } from "@/components/NotificationChannelsModa
 import { ProjectDetailModal } from "@/components/ProjectDetailModal";
 import { CreateProjectModal, JoinProjectModal } from "@/components/ProjectModals";
 import { QuickCreateItemModal } from "@/components/QuickCreateItemModal";
+import { ReviewModal } from "@/components/ReviewModal";
 import { SidebarProjects } from "@/components/SidebarProjects";
 import { UserMenuModal } from "@/components/UserMenuModal";
 import { Button } from "@/components/ui/button";
@@ -79,6 +83,8 @@ export function AppShell({ user }: { user: User }) {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [channelsModalOpen, setChannelsModalOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [briefICalTab, setBriefICalTab] = useState<"brief" | "ical" | null>(null);
 
   const detailProject = projects.find((p) => p.id === detailProjectId) ?? null;
   const activeProject =
@@ -301,6 +307,33 @@ export function AppShell({ user }: { user: User }) {
               onOpenDetail={(project) => setDetailProjectId(project.id)}
             />
           )}
+
+          <div className="mt-auto space-y-1 border-t border-[var(--tv-border)] pt-2.5">
+            <button
+              type="button"
+              onClick={() => setReviewModalOpen(true)}
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-3 rounded-[var(--tv-radius-control)] px-3 py-2 text-xs font-medium text-[var(--tv-text-muted)] transition-colors hover:bg-[var(--tv-surface-subtle)] hover:text-[var(--tv-text)]",
+                sidebarCollapsed && "justify-center px-0",
+              )}
+              title="个人轻复盘"
+            >
+              <BarChart3 className="h-4 w-4 shrink-0 text-[var(--tv-primary)]" />
+              {!sidebarCollapsed && <span className="truncate">个人轻复盘</span>}
+            </button>
+            <button
+              type="button"
+              onClick={() => setBriefICalTab("brief")}
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-3 rounded-[var(--tv-radius-control)] px-3 py-2 text-xs font-medium text-[var(--tv-text-muted)] transition-colors hover:bg-[var(--tv-surface-subtle)] hover:text-[var(--tv-text)]",
+                sidebarCollapsed && "justify-center px-0",
+              )}
+              title="每日简报与 iCal 订阅"
+            >
+              <CalendarPlus className="h-4 w-4 shrink-0 text-[var(--tv-primary)]" />
+              {!sidebarCollapsed && <span className="truncate">简报与日历订阅</span>}
+            </button>
+          </div>
         </aside>
 
         {/* 单焦点主画布 */}
@@ -409,6 +442,8 @@ export function AppShell({ user }: { user: User }) {
           onOpenQuickCreate={() => setQuickCreateOpen(true)}
           onOpenAISettings={() => setAISettingsOpen(true)}
           onOpenNotificationSettings={() => setChannelsModalOpen(true)}
+          onOpenBriefAndICal={() => setBriefICalTab("brief")}
+          onOpenReview={() => setReviewModalOpen(true)}
           onOpenJoinProject={() => setJoinModalOpen(true)}
           onInstallPWA={() => void pwa.promptInstall()}
           onClose={() => setMobileMoreOpen(false)}
@@ -455,6 +490,24 @@ export function AppShell({ user }: { user: User }) {
             setUserMenuOpen(false);
             setChannelsModalOpen(true);
           }}
+          onOpenBriefAndICal={() => {
+            setUserMenuOpen(false);
+            setBriefICalTab("brief");
+          }}
+          onOpenReview={() => {
+            setUserMenuOpen(false);
+            setReviewModalOpen(true);
+          }}
+        />
+      )}
+
+      {reviewModalOpen && <ReviewModal onClose={() => setReviewModalOpen(false)} />}
+
+      {briefICalTab && (
+        <DailyBriefAndICalModal
+          projects={projects}
+          initialTab={briefICalTab}
+          onClose={() => setBriefICalTab(null)}
         />
       )}
 

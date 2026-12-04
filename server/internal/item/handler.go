@@ -410,6 +410,56 @@ func (h *Handler) HandleDeleteDependency(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// HandlePreviewRRule handles POST /api/v1/items/rrule/preview.
+func (h *Handler) HandlePreviewRRule(w http.ResponseWriter, r *http.Request) {
+	if _, ok := auth.UserFromContext(r.Context()); !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未登录")
+		return
+	}
+	var req RRulePreviewInput
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求体 JSON 格式不正确")
+		return
+	}
+	res, err := PreviewRRule(req)
+	if err != nil {
+		if errors.Is(err, ErrInvalidInput) {
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "解析重复规则失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// HandleCompleteOccurrence handles POST /api/v1/items/{itemId}/complete-occurrence.
+func (h *Handler) HandleCompleteOccurrence(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "未登录")
+		return
+	}
+	itemID, err := uuid.Parse(chi.URLParam(r, "itemId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "事项 ID 格式不正确")
+		return
+	}
+	res, err := h.svc.CompleteOccurrence(r.Context(), user.ID, itemID)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrNotFound):
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "事项不存在或无访问权限")
+		case errors.Is(err, ErrInvalidInput):
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		default:
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "推进周期事项失败")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func parseListFilter(r *http.Request, currentUserID uuid.UUID) (ListFilter, error) {
 	q := r.URL.Query()
 	filter := ListFilter{

@@ -1961,6 +1961,232 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /items/rrule/preview:
+    post:
+      tags: [Items]
+      operationId: previewRRule
+      summary: 校验 RFC 5545 重复规则并预览未来多次排期时间
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RRulePreviewRequest'
+      responses:
+        '200':
+          description: 重复规则解析结果与未来排期预览
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RRulePreviewResponse'
+        '400':
+          description: 重复规则语法非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /items/{itemId}/complete-occurrence:
+    parameters:
+      - $ref: '#/components/parameters/ItemId'
+    post:
+      tags: [Items]
+      operationId: completeRecurringOccurrence
+      summary: 完成周期事项的本次打卡，记录日志并自动按 RRULE 推进至下一周期及创建下次提醒
+      responses:
+        '200':
+          description: 打卡成功并推进至下一周期
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompleteOccurrenceResponse'
+        '400':
+          description: 事项未配置有效 RRULE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 事项不存在或无权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /ical/tokens:
+    get:
+      tags: [ICal]
+      operationId: listICalTokens
+      summary: 列出当前用户的只读 iCal 日历订阅令牌
+      responses:
+        '200':
+          description: 订阅令牌列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ICalTokenListResponse'
+    post:
+      tags: [ICal]
+      operationId: createICalToken
+      summary: 创建新的只读 iCal 日历订阅链接（支持按空间或单项目隔离）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateICalTokenRequest'
+      responses:
+        '201':
+          description: 已创建的订阅令牌
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ICalToken'
+
+  /ical/tokens/{tokenId}:
+    parameters:
+      - name: tokenId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [ICal]
+      operationId: revokeICalToken
+      summary: 撤销指定的 iCal 日历订阅令牌（撤销后原链接立即失效返回 404）
+      responses:
+        '204':
+          description: 已撤销
+
+  /ical/{token}.ics:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [ICal]
+      operationId: getICalFeed
+      summary: 获取 RFC 5545 标准 VCALENDAR 只读日历订阅流
+      responses:
+        '200':
+          description: text/calendar ICS 内容
+          content:
+            text/calendar:
+              schema:
+                type: string
+        '404':
+          description: 订阅令牌无效或已撤销
+
+  /brief/settings:
+    get:
+      tags: [Brief]
+      operationId: getDailyBriefSettings
+      summary: 获取当前用户的每日早晚简报配置
+      responses:
+        '200':
+          description: 每日简报配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyBriefSettings'
+    put:
+      tags: [Brief]
+      operationId: updateDailyBriefSettings
+      summary: 保存当前用户的每日早晚简报配置
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDailyBriefSettingsRequest'
+      responses:
+        '200':
+          description: 保存后的简报配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyBriefSettings'
+
+  /brief/preview:
+    post:
+      tags: [Brief]
+      operationId: previewDailyBrief
+      summary: 实时生成今日早报或晚报预览（已配置 LLM 且开启 AI 总结时使用大模型润色）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DailyBriefPreviewRequest'
+      responses:
+        '200':
+          description: 简报预览内容
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyBriefPreviewResponse'
+
+  /brief/send-test:
+    post:
+      tags: [Brief]
+      operationId: sendTestDailyBrief
+      summary: 立即通过用户已启用的多渠道发送一次每日简报
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DailyBriefPreviewRequest'
+      responses:
+        '200':
+          description: 推送结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyBriefSendTestResponse'
+
+  /review/summary:
+    get:
+      tags: [Review]
+      operationId: getReviewSummary
+      summary: 获取近 7 天或 30 天个人轻复盘统计摘要
+      parameters:
+        - name: days
+          in: query
+          schema:
+            type: integer
+            enum: [7, 30]
+            default: 7
+      responses:
+        '200':
+          description: 个人轻复盘统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewSummaryResponse'
+
+  /review/ai-insight:
+    post:
+      tags: [Review]
+      operationId: generateReviewAIInsight
+      summary: 基于个人统计数据生成低焦虑、温暖鼓励式 AI 周期轻复盘洞察
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewAIInsightRequest'
+      responses:
+        '200':
+          description: 温暖复盘洞察
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewAIInsightResponse'
+
 components:
   parameters:
     ProjectId:
@@ -3258,6 +3484,300 @@ components:
         occurred_at:
           type: string
           format: date-time
+
+    RRulePreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [rrule]
+      properties:
+        rrule:
+          type: string
+        dtstart:
+          type: [string, 'null']
+          format: date-time
+        count:
+          type: integer
+          minimum: 1
+          maximum: 10
+        timezone:
+          type: string
+
+    RRulePreviewResponse:
+      type: object
+      additionalProperties: false
+      required: [valid, normalized_rrule, human_label, occurrences]
+      properties:
+        valid:
+          type: boolean
+        normalized_rrule:
+          type: string
+        human_label:
+          type: string
+        occurrences:
+          type: array
+          items:
+            type: string
+            format: date-time
+
+    CompleteOccurrenceResponse:
+      type: object
+      additionalProperties: false
+      required: [item, completed_at, next_due_at, human_label]
+      properties:
+        item:
+          $ref: '#/components/schemas/Item'
+        completed_at:
+          type: string
+          format: date-time
+        next_due_at:
+          type: [string, 'null']
+          format: date-time
+        human_label:
+          type: string
+
+    CreateICalTokenRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        scope:
+          type: string
+          enum: [all, personal, shared]
+        project_id:
+          type: [string, 'null']
+          format: uuid
+
+    ICalToken:
+      type: object
+      additionalProperties: false
+      required: [id, name, scope, token_prefix, feed_path, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        scope:
+          type: string
+          enum: [all, personal, shared]
+        project_id:
+          type: [string, 'null']
+          format: uuid
+        token_prefix:
+          type: string
+        feed_path:
+          type: string
+        last_used_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    ICalTokenListResponse:
+      type: object
+      additionalProperties: false
+      required: [tokens]
+      properties:
+        tokens:
+          type: array
+          items:
+            $ref: '#/components/schemas/ICalToken'
+
+    DailyBriefSettings:
+      type: object
+      additionalProperties: false
+      required: [morning_enabled, morning_time, evening_enabled, evening_time, timezone, use_ai_summary]
+      properties:
+        morning_enabled:
+          type: boolean
+        morning_time:
+          type: string
+        evening_enabled:
+          type: boolean
+        evening_time:
+          type: string
+        timezone:
+          type: string
+        use_ai_summary:
+          type: boolean
+        last_morning_sent_date:
+          type: string
+        last_evening_sent_date:
+          type: string
+
+    UpdateDailyBriefSettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [morning_enabled, morning_time, evening_enabled, evening_time, timezone, use_ai_summary]
+      properties:
+        morning_enabled:
+          type: boolean
+        morning_time:
+          type: string
+        evening_enabled:
+          type: boolean
+        evening_time:
+          type: string
+        timezone:
+          type: string
+        use_ai_summary:
+          type: boolean
+
+    DailyBriefPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [period]
+      properties:
+        period:
+          type: string
+          enum: [morning, evening]
+        timezone:
+          type: string
+
+    DailyBriefPreviewResponse:
+      type: object
+      additionalProperties: false
+      required: [period, title, body, used_ai, model_used, stats, generated_at]
+      properties:
+        period:
+          type: string
+          enum: [morning, evening]
+        title:
+          type: string
+        body:
+          type: string
+        used_ai:
+          type: boolean
+        model_used:
+          type: string
+        stats:
+          type: object
+          additionalProperties: false
+          required: [today_focus, overdue, waiting_followup, completed_today]
+          properties:
+            today_focus:
+              type: integer
+            overdue:
+              type: integer
+            waiting_followup:
+              type: integer
+            completed_today:
+              type: integer
+        generated_at:
+          type: string
+          format: date-time
+
+    DailyBriefSendTestResponse:
+      type: object
+      additionalProperties: false
+      required: [attempted, succeeded, preview]
+      properties:
+        attempted:
+          type: integer
+        succeeded:
+          type: integer
+        preview:
+          $ref: '#/components/schemas/DailyBriefPreviewResponse'
+
+    ReviewDailyBar:
+      type: object
+      additionalProperties: false
+      required: [date, label, completed_count]
+      properties:
+        date:
+          type: string
+        label:
+          type: string
+        completed_count:
+          type: integer
+
+    ReviewDistributionEntry:
+      type: object
+      additionalProperties: false
+      required: [key, label, count, color]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        count:
+          type: integer
+        color:
+          type: string
+
+    ReviewSummaryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - days
+        - completed_count
+        - active_count
+        - unscheduled_count
+        - completion_rate
+        - followup_total
+        - followup_closed
+        - recurring_checkins
+        - recurring_streak_days
+        - daily_bars
+        - by_type
+        - by_project
+      properties:
+        days:
+          type: integer
+        completed_count:
+          type: integer
+        active_count:
+          type: integer
+        unscheduled_count:
+          type: integer
+        completion_rate:
+          type: integer
+        followup_total:
+          type: integer
+        followup_closed:
+          type: integer
+        recurring_checkins:
+          type: integer
+        recurring_streak_days:
+          type: integer
+        daily_bars:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewDailyBar'
+        by_type:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewDistributionEntry'
+        by_project:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewDistributionEntry'
+
+    ReviewAIInsightRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        days:
+          type: integer
+          enum: [7, 30]
+        timezone:
+          type: string
+
+    ReviewAIInsightResponse:
+      type: object
+      additionalProperties: false
+      required: [insight, used_ai, model_used, summary]
+      properties:
+        insight:
+          type: string
+        used_ai:
+          type: boolean
+        model_used:
+          type: string
+        summary:
+          $ref: '#/components/schemas/ReviewSummaryResponse'
 
     CaptureListResponse:
       type: object

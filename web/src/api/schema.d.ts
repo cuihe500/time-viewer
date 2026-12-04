@@ -850,6 +850,184 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/items/rrule/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 校验 RFC 5545 重复规则并预览未来多次排期时间 */
+        post: operations["previewRRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/{itemId}/complete-occurrence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 完成周期事项的本次打卡，记录日志并自动按 RRULE 推进至下一周期及创建下次提醒 */
+        post: operations["completeRecurringOccurrence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ical/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出当前用户的只读 iCal 日历订阅令牌 */
+        get: operations["listICalTokens"];
+        put?: never;
+        /** 创建新的只读 iCal 日历订阅链接（支持按空间或单项目隔离） */
+        post: operations["createICalToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ical/tokens/{tokenId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tokenId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 撤销指定的 iCal 日历订阅令牌（撤销后原链接立即失效返回 404） */
+        delete: operations["revokeICalToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ical/{token}.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        /** 获取 RFC 5545 标准 VCALENDAR 只读日历订阅流 */
+        get: operations["getICalFeed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brief/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取当前用户的每日早晚简报配置 */
+        get: operations["getDailyBriefSettings"];
+        /** 保存当前用户的每日早晚简报配置 */
+        put: operations["updateDailyBriefSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brief/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 实时生成今日早报或晚报预览（已配置 LLM 且开启 AI 总结时使用大模型润色） */
+        post: operations["previewDailyBrief"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brief/send-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 立即通过用户已启用的多渠道发送一次每日简报 */
+        post: operations["sendTestDailyBrief"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/review/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取近 7 天或 30 天个人轻复盘统计摘要 */
+        get: operations["getReviewSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/review/ai-insight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 基于个人统计数据生成低焦虑、温暖鼓励式 AI 周期轻复盘洞察 */
+        post: operations["generateReviewAIInsight"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1384,6 +1562,132 @@ export interface components {
             summary?: string;
             /** Format: date-time */
             occurred_at: string;
+        };
+        RRulePreviewRequest: {
+            rrule: string;
+            /** Format: date-time */
+            dtstart?: string | null;
+            count?: number;
+            timezone?: string;
+        };
+        RRulePreviewResponse: {
+            valid: boolean;
+            normalized_rrule: string;
+            human_label: string;
+            occurrences: string[];
+        };
+        CompleteOccurrenceResponse: {
+            item: components["schemas"]["Item"];
+            /** Format: date-time */
+            completed_at: string;
+            /** Format: date-time */
+            next_due_at: string | null;
+            human_label: string;
+        };
+        CreateICalTokenRequest: {
+            name?: string;
+            /** @enum {string} */
+            scope?: "all" | "personal" | "shared";
+            /** Format: uuid */
+            project_id?: string | null;
+        };
+        ICalToken: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {string} */
+            scope: "all" | "personal" | "shared";
+            /** Format: uuid */
+            project_id?: string | null;
+            token_prefix: string;
+            feed_path: string;
+            /** Format: date-time */
+            last_used_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ICalTokenListResponse: {
+            tokens: components["schemas"]["ICalToken"][];
+        };
+        DailyBriefSettings: {
+            morning_enabled: boolean;
+            morning_time: string;
+            evening_enabled: boolean;
+            evening_time: string;
+            timezone: string;
+            use_ai_summary: boolean;
+            last_morning_sent_date?: string;
+            last_evening_sent_date?: string;
+        };
+        UpdateDailyBriefSettingsRequest: {
+            morning_enabled: boolean;
+            morning_time: string;
+            evening_enabled: boolean;
+            evening_time: string;
+            timezone: string;
+            use_ai_summary: boolean;
+        };
+        DailyBriefPreviewRequest: {
+            /** @enum {string} */
+            period: "morning" | "evening";
+            timezone?: string;
+        };
+        DailyBriefPreviewResponse: {
+            /** @enum {string} */
+            period: "morning" | "evening";
+            title: string;
+            body: string;
+            used_ai: boolean;
+            model_used: string;
+            stats: {
+                today_focus: number;
+                overdue: number;
+                waiting_followup: number;
+                completed_today: number;
+            };
+            /** Format: date-time */
+            generated_at: string;
+        };
+        DailyBriefSendTestResponse: {
+            attempted: number;
+            succeeded: number;
+            preview: components["schemas"]["DailyBriefPreviewResponse"];
+        };
+        ReviewDailyBar: {
+            date: string;
+            label: string;
+            completed_count: number;
+        };
+        ReviewDistributionEntry: {
+            key: string;
+            label: string;
+            count: number;
+            color: string;
+        };
+        ReviewSummaryResponse: {
+            days: number;
+            completed_count: number;
+            active_count: number;
+            unscheduled_count: number;
+            completion_rate: number;
+            followup_total: number;
+            followup_closed: number;
+            recurring_checkins: number;
+            recurring_streak_days: number;
+            daily_bars: components["schemas"]["ReviewDailyBar"][];
+            by_type: components["schemas"]["ReviewDistributionEntry"][];
+            by_project: components["schemas"]["ReviewDistributionEntry"][];
+        };
+        ReviewAIInsightRequest: {
+            /** @enum {integer} */
+            days?: 7 | 30;
+            timezone?: string;
+        };
+        ReviewAIInsightResponse: {
+            insight: string;
+            used_ai: boolean;
+            model_used: string;
+            summary: components["schemas"]["ReviewSummaryResponse"];
         };
         CaptureListResponse: {
             captures: components["schemas"]["Capture"][];
@@ -4251,6 +4555,310 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewRRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RRulePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 重复规则解析结果与未来排期预览 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RRulePreviewResponse"];
+                };
+            };
+            /** @description 重复规则语法非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    completeRecurringOccurrence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 打卡成功并推进至下一周期 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompleteOccurrenceResponse"];
+                };
+            };
+            /** @description 事项未配置有效 RRULE */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 事项不存在或无权限 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listICalTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 订阅令牌列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ICalTokenListResponse"];
+                };
+            };
+        };
+    };
+    createICalToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateICalTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description 已创建的订阅令牌 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ICalToken"];
+                };
+            };
+        };
+    };
+    revokeICalToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tokenId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已撤销 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getICalFeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description text/calendar ICS 内容 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/calendar": string;
+                };
+            };
+            /** @description 订阅令牌无效或已撤销 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getDailyBriefSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 每日简报配置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyBriefSettings"];
+                };
+            };
+        };
+    };
+    updateDailyBriefSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDailyBriefSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description 保存后的简报配置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyBriefSettings"];
+                };
+            };
+        };
+    };
+    previewDailyBrief: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyBriefPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 简报预览内容 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyBriefPreviewResponse"];
+                };
+            };
+        };
+    };
+    sendTestDailyBrief: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyBriefPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 推送结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyBriefSendTestResponse"];
+                };
+            };
+        };
+    };
+    getReviewSummary: {
+        parameters: {
+            query?: {
+                days?: 7 | 30;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 个人轻复盘统计 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewSummaryResponse"];
+                };
+            };
+        };
+    };
+    generateReviewAIInsight: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewAIInsightRequest"];
+            };
+        };
+        responses: {
+            /** @description 温暖复盘洞察 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewAIInsightResponse"];
                 };
             };
         };

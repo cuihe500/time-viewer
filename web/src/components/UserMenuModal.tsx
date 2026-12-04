@@ -1,4 +1,4 @@
-import { BellRing, Check, Copy, Cpu, KeyRound, LogOut, Plus, ShieldCheck, X } from "lucide-react";
+import { BarChart3, BellRing, CalendarPlus, Check, Copy, Cpu, KeyRound, LogOut, Plus, ShieldCheck, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import {
   type User,
@@ -14,11 +14,15 @@ export function UserMenuModal({
   onClose,
   onOpenAISettings,
   onOpenNotificationSettings,
+  onOpenBriefAndICal,
+  onOpenReview,
 }: {
   user: User;
   onClose: () => void;
   onOpenAISettings: () => void;
   onOpenNotificationSettings?: () => void;
+  onOpenBriefAndICal?: () => void;
+  onOpenReview?: () => void;
 }) {
   const isAdmin = user.role === "admin";
   const invitesQuery = useSystemInvitesQuery(isAdmin);
@@ -121,6 +125,40 @@ export function UserMenuModal({
             </div>
             <Button type="button" variant="subtle" size="sm" onClick={onOpenNotificationSettings}>
               去配置
+            </Button>
+          </div>
+        )}
+
+        {onOpenBriefAndICal && (
+          <div className="mt-2.5 flex items-center justify-between gap-3 rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-bg)] p-3.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--tv-text)]">
+                <CalendarPlus className="h-3.5 w-3.5 text-[var(--tv-primary)]" />
+                每日早晚简报与 iCal 日历订阅
+              </div>
+              <p className="mt-0.5 text-[11px] text-[var(--tv-text-muted)]">
+                定时推送 AI 每日简报，或生成只读 .ics 链接同步至 Apple / Google 日历
+              </p>
+            </div>
+            <Button type="button" variant="subtle" size="sm" onClick={onOpenBriefAndICal}>
+              打开
+            </Button>
+          </div>
+        )}
+
+        {onOpenReview && (
+          <div className="mt-2.5 flex items-center justify-between gap-3 rounded-2xl border border-[var(--tv-border)] bg-[var(--tv-bg)] p-3.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--tv-text)]">
+                <BarChart3 className="h-3.5 w-3.5 text-[var(--tv-primary)]" />
+                个人轻复盘与 AI 洞察
+              </div>
+              <p className="mt-0.5 text-[11px] text-[var(--tv-text-muted)]">
+                查看近 7 / 30 天推进节奏、周期连击与温暖 AI 复盘建议
+              </p>
+            </div>
+            <Button type="button" variant="subtle" size="sm" onClick={onOpenReview}>
+              查看
             </Button>
           </div>
         )}

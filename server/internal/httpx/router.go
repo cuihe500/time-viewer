@@ -9,6 +9,7 @@ import (
 	"github.com/cuihe500/time-viewer/server/internal/auth"
 	"github.com/cuihe500/time-viewer/server/internal/item"
 	"github.com/cuihe500/time-viewer/server/internal/people"
+	"github.com/cuihe500/time-viewer/server/internal/phase3"
 	"github.com/cuihe500/time-viewer/server/internal/project"
 	"github.com/cuihe500/time-viewer/server/internal/realtime"
 	"github.com/cuihe500/time-viewer/server/internal/reminder"
@@ -31,6 +32,7 @@ type RouterDeps struct {
 	AI         *ai.Service
 	Reminder   *reminder.Service
 	People     *people.Service
+	Phase3     *phase3.Service
 	Realtime   *realtime.Hub
 	WebHandler http.Handler
 }
@@ -57,6 +59,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	aiHandler := ai.NewHandler(deps.AI)
 	reminderHandler := reminder.NewHandler(deps.Reminder)
 	peopleHandler := people.NewHandler(deps.People)
+	phase3Handler := phase3.NewHandler(deps.Phase3)
 	realtimeHandler := realtime.NewHandler(deps.Realtime)
 
 	r.Route("/api/v1", func(api chi.Router) {
@@ -70,6 +73,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 		api.Group(func(rest chi.Router) {
 			rest.Use(middleware.Timeout(60 * time.Second))
 			rest.Get("/health", handleHealth(deps))
+
+			// Public token-authenticated iCal read-only feed
+			rest.Get("/ical/{token}", phase3Handler.HandleServeICalFeed)
 
 			// Public auth endpoints
 			rest.Route("/auth", func(ar chi.Router) {
@@ -105,10 +111,12 @@ func NewRouter(deps RouterDeps) http.Handler {
 					ir.Get("/", itemHandler.HandleList)
 					ir.Post("/", itemHandler.HandleCreate)
 					ir.Post("/batch", itemHandler.HandleBatch)
+					ir.Post("/rrule/preview", itemHandler.HandlePreviewRRule)
 					ir.Get("/{itemId}", itemHandler.HandleGet)
 					ir.Patch("/{itemId}", itemHandler.HandleUpdate)
 					ir.Delete("/{itemId}", itemHandler.HandleDelete)
 					ir.Post("/{itemId}/reschedule", itemHandler.HandleReschedule)
+					ir.Post("/{itemId}/complete-occurrence", itemHandler.HandleCompleteOccurrence)
 					ir.Get("/{itemId}/reminders", reminderHandler.HandleListItemReminders)
 					ir.Post("/{itemId}/reminders", reminderHandler.HandleCreateItemReminder)
 					ir.Put("/{itemId}/people", peopleHandler.HandleSetItemPeople)
@@ -157,6 +165,21 @@ func NewRouter(deps RouterDeps) http.Handler {
 					cr.Post("/{captureId}/confirm", aiHandler.HandleConfirmCapture)
 					cr.Post("/{captureId}/confirm-update", aiHandler.HandleConfirmUpdateCapture)
 					cr.Post("/{captureId}/discard", aiHandler.HandleDiscardCapture)
+				})
+				authed.Route("/ical/tokens", func(icr chi.Router) {
+					icr.Get("/", phase3Handler.HandleListICalTokens)
+					icr.Post("/", phase3Handler.HandleCreateICalToken)
+					icr.Delete("/{tokenId}", phase3Handler.HandleRevokeICalToken)
+				})
+				authed.Route("/brief", func(br chi.Router) {
+					br.Get("/settings", phase3Handler.HandleGetBriefSettings)
+					br.Put("/settings", phase3Handler.HandleUpdateBriefSettings)
+					br.Post("/preview", phase3Handler.HandlePreviewBrief)
+					br.Post("/send-test", phase3Handler.HandleSendTestBrief)
+				})
+				authed.Route("/review", func(rr chi.Router) {
+					rr.Get("/summary", phase3Handler.HandleGetReviewSummary)
+					rr.Post("/ai-insight", phase3Handler.HandleReviewAIInsight)
 				})
 			})
 		})

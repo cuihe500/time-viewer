@@ -12,6 +12,7 @@ import { ItemCommentsSection } from "@/components/ItemCommentsSection";
 import { ItemDependenciesSection } from "@/components/ItemDependenciesSection";
 import { ItemDetailFields } from "@/components/ItemDetailFields";
 import { ItemPeopleSection } from "@/components/ItemPeopleSection";
+import { ItemRecurrenceSection } from "@/components/ItemRecurrenceSection";
 import { ItemRemindersSection } from "@/components/ItemRemindersSection";
 import { ItemSourceCaptureSection } from "@/components/ItemSourceCaptureSection";
 import { ItemSubtasksSection } from "@/components/ItemSubtasksSection";
@@ -166,6 +167,8 @@ export function ItemDetailDrawer({
               <ItemPeopleSection itemId={item.id} peopleLinks={item.people ?? []} />
 
               <ItemRemindersSection item={item} />
+
+              <ItemRecurrenceSection item={item} onPatch={handlePatch} />
 
               <ItemDependenciesSection
                 itemId={item.id}

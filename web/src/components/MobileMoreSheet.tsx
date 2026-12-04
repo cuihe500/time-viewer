@@ -1,4 +1,4 @@
-import { Bell, Download, Plus, Settings2, Users, X } from "lucide-react";
+import { BarChart3, Bell, CalendarPlus, Download, Plus, Settings2, Users, X } from "lucide-react";
 import type { Project } from "@/api/projects";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -18,6 +18,8 @@ export function MobileMoreSheet({
   onOpenQuickCreate,
   onOpenAISettings,
   onOpenNotificationSettings,
+  onOpenBriefAndICal,
+  onOpenReview,
   onOpenJoinProject,
   onInstallPWA,
   onClose,
@@ -32,6 +34,8 @@ export function MobileMoreSheet({
   onOpenQuickCreate: () => void;
   onOpenAISettings: () => void;
   onOpenNotificationSettings: () => void;
+  onOpenBriefAndICal: () => void;
+  onOpenReview: () => void;
   onOpenJoinProject: () => void;
   onInstallPWA: () => void;
   onClose: () => void;
@@ -200,6 +204,30 @@ export function MobileMoreSheet({
           >
             <Bell className="h-3.5 w-3.5" />
             多渠道提醒
+          </Button>
+          <Button
+            type="button"
+            variant="subtle"
+            size="sm"
+            onClick={() => {
+              onClose();
+              onOpenReview();
+            }}
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            个人轻复盘
+          </Button>
+          <Button
+            type="button"
+            variant="subtle"
+            size="sm"
+            onClick={() => {
+              onClose();
+              onOpenBriefAndICal();
+            }}
+          >
+            <CalendarPlus className="h-3.5 w-3.5" />
+            简报与订阅
           </Button>
           {canInstallPWA && (
             <Button

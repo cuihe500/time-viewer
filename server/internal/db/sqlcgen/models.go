@@ -44,6 +44,33 @@ type Capture struct {
 	Intent         string     `json:"intent"`
 }
 
+type DailyBriefSetting struct {
+	UserID              uuid.UUID `json:"user_id"`
+	MorningEnabled      bool      `json:"morning_enabled"`
+	MorningTime         string    `json:"morning_time"`
+	EveningEnabled      bool      `json:"evening_enabled"`
+	EveningTime         string    `json:"evening_time"`
+	Timezone            string    `json:"timezone"`
+	UseAiSummary        bool      `json:"use_ai_summary"`
+	LastMorningSentDate string    `json:"last_morning_sent_date"`
+	LastEveningSentDate string    `json:"last_evening_sent_date"`
+	UpdatedAt           time.Time `json:"updated_at"`
+}
+
+type IcalToken struct {
+	ID             uuid.UUID  `json:"id"`
+	UserID         uuid.UUID  `json:"user_id"`
+	Name           string     `json:"name"`
+	Scope          string     `json:"scope"`
+	ProjectID      *uuid.UUID `json:"project_id"`
+	TokenHash      string     `json:"token_hash"`
+	TokenEncrypted string     `json:"token_encrypted"`
+	TokenPrefix    string     `json:"token_prefix"`
+	LastUsedAt     *time.Time `json:"last_used_at"`
+	RevokedAt      *time.Time `json:"revoked_at"`
+	CreatedAt      time.Time  `json:"created_at"`
+}
+
 type Item struct {
 	ID             uuid.UUID  `json:"id"`
 	ProjectID      uuid.UUID  `json:"project_id"`
@@ -95,6 +122,14 @@ type ItemPerson struct {
 	PersonID  uuid.UUID `json:"person_id"`
 	Role      string    `json:"role"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+type ItemRecurrenceLog struct {
+	ID           uuid.UUID  `json:"id"`
+	ItemID       uuid.UUID  `json:"item_id"`
+	CompletedBy  uuid.UUID  `json:"completed_by"`
+	ScheduledFor *time.Time `json:"scheduled_for"`
+	CompletedAt  time.Time  `json:"completed_at"`
 }
 
 type NotificationChannel struct {
