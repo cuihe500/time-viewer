@@ -124,16 +124,20 @@ export function GanttView() {
     return map;
   }, [rowByItemId, timeline.windowStart, timeline.pxPerDay, activeDrag]);
 
+  const hasInitializedScrollRef = useRef(false);
+
   const scrollToToday = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    el.scrollTo({ left: Math.max(0, timeline.todayOffsetDays * timeline.pxPerDay - 180), behavior: "smooth" });
+    el.scrollTo({ left: Math.max(0, timeline.todayOffsetDays * timeline.pxPerDay - 108), behavior: "smooth" });
   }, [timeline.todayOffsetDays, timeline.pxPerDay]);
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollLeft = Math.max(0, timeline.todayOffsetDays * timeline.pxPerDay - 180);
-  }, [zoom, timeline.todayOffsetDays, timeline.pxPerDay]);
+    if (!el) return;
+    el.scrollLeft = Math.max(0, timeline.todayOffsetDays * timeline.pxPerDay - 108);
+    hasInitializedScrollRef.current = true;
+  }, [zoom, timeline.todayOffsetDays, timeline.pxPerDay, itemsQuery.isLoading]);
 
   const showTempNotice = useCallback((msg: string) => {
     setNotice(msg);
