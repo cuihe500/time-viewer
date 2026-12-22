@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env
+.env.*
+deploy/deployment.md
+data/*
+!data/holidays
+server/target
+web/node_modules
+web/dist
+web/dev-dist
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.DS_Store

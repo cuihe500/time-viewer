@@ -4,8 +4,10 @@
 !.env.example
 deploy/deployment.md
 
-# Local runtime data & databases
-data/
+# Local runtime data & databases (keep bundled holiday baseline tracked)
+data/*
+!data/holidays/
+!data/holidays/*.json
 *.db
 *.sqlite
 *.sqlite3
@@ -25,7 +27,8 @@ target/
 
 # Frontend artifacts
 web/node_modules/
-web/dist/
+web/dist/*
+!web/dist/.gitkeep
 web/dev-dist/
 web/.vite/
 web/coverage/

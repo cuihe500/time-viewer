@@ -1,0 +1,410 @@
+/* =========================================================================
+   Unified Precision Light Controls:
+   FluentSelect, FluentTimeField (TimeWheelPopover), FluentDatePicker
+   ========================================================================= */
+
+/* ---- Custom Select ---- */
+.dw-fselect-trigger {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--w-radius-md);
+  border: 1px solid var(--w-border-strong);
+  background: var(--w-input);
+  color: var(--w-text);
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  outline: none;
+  transition: border-color var(--w-dur-fast) var(--w-ease), box-shadow var(--w-dur-fast) var(--w-ease), background-color var(--w-dur-fast) var(--w-ease);
+}
+.dw-fselect-trigger.is-compact {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.dw-fselect-trigger:hover:not(:disabled) {
+  background: var(--w-card-hover);
+  border-color: var(--w-text-3);
+}
+.dw-fselect-trigger.is-open,
+.dw-fselect-trigger:focus-visible {
+  background: var(--w-input-focus);
+  border-color: var(--w-accent);
+  box-shadow: 0 0 0 2px var(--w-accent-ring);
+}
+.dw-fselect-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dw-fselect-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.dw-fselect-value.is-placeholder {
+  color: var(--w-text-3);
+}
+
+.dw-fselect-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--w-radius-pill);
+  flex-shrink: 0;
+}
+
+.dw-fselect-chevron {
+  flex-shrink: 0;
+  color: var(--w-text-2);
+  display: inline-flex;
+  align-items: center;
+  transition: transform var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease);
+}
+.dw-fselect-trigger.is-open .dw-fselect-chevron {
+  transform: rotate(180deg);
+  color: var(--w-accent);
+}
+
+.dw-fselect-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  padding: 4px;
+  border-radius: var(--w-radius-lg);
+  border: 1px solid var(--w-border-strong);
+  background: var(--w-surface-float);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--w-shadow-float);
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: dw-pop-in 130ms var(--w-ease);
+}
+
+@keyframes dw-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.dw-fselect-option {
+  position: relative;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--w-text);
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease);
+}
+.dw-fselect-option:hover,
+.dw-fselect-option.is-highlighted {
+  background: var(--w-hover);
+}
+.dw-fselect-option.is-selected {
+  background: var(--w-accent-soft);
+  color: var(--w-accent-ink);
+  font-weight: 600;
+}
+.dw-fselect-option.is-selected::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: var(--w-radius-pill);
+  background: var(--w-accent);
+}
+.dw-fselect-opt-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Time Field (Text Input + TimeWheelTrigger) ---- */
+.dw-time-field {
+  width: 100%;
+  height: 32px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--w-radius-md);
+  border: 1px solid var(--w-border-strong);
+  background: var(--w-input);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  transition: border-color var(--w-dur-fast) var(--w-ease), box-shadow var(--w-dur-fast) var(--w-ease), background-color var(--w-dur-fast) var(--w-ease);
+}
+.dw-time-field:hover {
+  border-color: var(--w-text-3);
+}
+.dw-time-field:focus-within,
+.dw-time-field.is-open {
+  background: var(--w-input-focus);
+  border-color: var(--w-accent);
+  box-shadow: 0 0 0 2px var(--w-accent-ring);
+}
+.dw-time-field-input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--w-text);
+  font-family: var(--w-font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  outline: none;
+  padding: 0;
+}
+.dw-time-field-input::placeholder {
+  color: var(--w-text-3);
+}
+
+.time-range-marker {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--w-radius-pill);
+  border: 2px solid var(--w-accent);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* ---- Date Picker Popover ---- */
+.dw-date-trigger {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border-radius: var(--w-radius-md);
+  border: 1px solid var(--w-border-strong);
+  background: var(--w-input);
+  color: var(--w-text);
+  font-family: var(--w-font-mono);
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  outline: none;
+  transition: border-color var(--w-dur-fast) var(--w-ease), box-shadow var(--w-dur-fast) var(--w-ease), background-color var(--w-dur-fast) var(--w-ease);
+}
+.dw-date-trigger:hover {
+  background: var(--w-card-hover);
+  border-color: var(--w-text-3);
+}
+.dw-date-trigger.is-open,
+.dw-date-trigger:focus-visible {
+  background: var(--w-input-focus);
+  border-color: var(--w-accent);
+  box-shadow: 0 0 0 2px var(--w-accent-ring);
+}
+.dw-date-trigger-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.dw-date-trigger-text.is-placeholder {
+  font-family: var(--w-font-sans);
+  color: var(--w-text-3);
+}
+
+.dw-date-popover {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: 268px;
+  padding: 12px;
+  border-radius: var(--w-radius-card);
+  border: 1px solid var(--w-border-strong);
+  background: var(--w-surface-float);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--w-shadow-float);
+  animation: dw-pop-in 130ms var(--w-ease);
+}
+
+.dw-date-pop-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 2px;
+  text-align: center;
+}
+.dw-date-pop-cell {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dw-date-pop-btn {
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: var(--w-radius-md);
+  background: transparent;
+  color: var(--w-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease);
+}
+.dw-date-pop-btn:hover {
+  background: var(--w-hover);
+}
+.dw-date-pop-btn.is-outside {
+  color: var(--w-text-3);
+}
+.dw-date-pop-btn.is-today {
+  color: var(--w-now);
+  font-weight: 600;
+}
+.dw-date-pop-btn.is-selected {
+  background: var(--w-accent);
+  color: var(--w-accent-on);
+  font-weight: 600;
+}
+
+.dw-date-pop-footer {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--w-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.dw-date-pop-action {
+  border: none;
+  background: transparent;
+  color: var(--w-accent-ink);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.dw-date-pop-action:hover {
+  background: var(--w-accent-soft);
+}
+.dw-date-pop-action.is-muted {
+  color: var(--w-text-2);
+}
+
+.dw-sortable-subtask-list {
+  position: relative;
+}
+.dw-sortable-subtask-list[data-sorting="true"],
+.dw-sortable-subtask-list[data-sorting="true"] * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.dw-sortable-subtask-list[data-sorting="true"] > .dw-sortable-subtask-row:not([data-dragging]) {
+  transition: transform 160ms var(--w-ease);
+}
+.dw-sortable-subtask-list[data-sorting="true"] > .dw-sortable-subtask-row:not([data-dragging]) .dw-sub-pop-item:hover {
+  background: transparent;
+}
+.dw-sortable-subtask-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--w-radius-sm);
+}
+.dw-sortable-subtask-row[data-dragging] {
+  z-index: 3;
+  background: var(--w-surface);
+  box-shadow: var(--w-shadow-xs), inset 0 0 0 1px var(--w-accent-border);
+}
+.dw-sortable-subtask-row[data-dragging][data-moved="true"] {
+  z-index: 5;
+  background: var(--w-surface-float);
+  box-shadow: var(--w-shadow-sm), inset 0 0 0 1.5px var(--w-accent-border);
+}
+.dw-sortable-subtask-row.dw-subtask-item[data-dragging] {
+  border-color: var(--w-accent-border);
+  box-shadow: var(--w-shadow-xs);
+}
+.dw-sortable-subtask-row.dw-subtask-item[data-dragging][data-moved="true"] {
+  border-color: var(--w-accent);
+  box-shadow: var(--w-shadow-sm);
+}
+.dw-sortable-subtask-row[data-dragging] .dw-subtask-grip {
+  color: var(--w-accent-ink);
+}
+.dw-sortable-subtask-row[data-insert]::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset-inline: 2px;
+  height: 2px;
+  border-radius: var(--w-radius-pill);
+  background: var(--w-accent);
+  pointer-events: none;
+}
+.dw-sortable-subtask-row[data-insert="before"]::after { top: 0; }
+.dw-sortable-subtask-row[data-insert="after"]::after { bottom: 0; }
+
+.dw-subtask-grip {
+  display: grid;
+  place-items: center;
+  flex: 0 0 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--w-radius-sm);
+  background: transparent;
+  color: var(--w-text-3);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.dw-subtask-grip:hover:not([aria-disabled]) {
+  background: var(--w-hover);
+  color: var(--w-accent-ink);
+}
+.dw-subtask-grip:active:not([aria-disabled]) { cursor: grabbing; }
+.dw-subtask-grip[aria-disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+.dw-dock-grip {
+  display: block;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.dw-subtask-item .dw-subtask-label { flex: 1; }
+.dw-sub-pop-item { min-width: 0; }

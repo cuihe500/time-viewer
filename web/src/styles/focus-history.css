@@ -1,0 +1,331 @@
+/* Hallmark · v2.0.0 · shape: app screen · genre: modern-minimal · theme: Dayweave (DESIGN.md) · signature: a completed focus session from timeline to review */
+/* Hallmark · pre-emit critique: P4 H4 E4 S5 R5 V3 · weakest: V, use one shared chart and an expandable ledger in place of more tiles */
+html:not(.dw-floating-doc), body:not(.dw-floating-doc) { overflow-x: clip; }
+
+.dw-focus-count {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  color: var(--w-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.dw-event-block .dw-focus-count { color: inherit; }
+/* Measure the space left after the time, tags and hover actions. */
+.dw-event-left:has(.dw-focus-count) { container-type: inline-size; }
+.dw-event-left:has(.dw-focus-count) .dw-event-title:not(:has(svg)) { display: block; }
+/* Keep the count and its tooltip fallback in sync as the actions appear. */
+.dw-event-head:has(.dw-focus-count) { transition: none; }
+@container (width < 480px) {
+  .dw-event-block:is(:hover, :focus-visible, :has(:focus-visible))
+    .dw-event-head:has(.dw-focus-count) .dw-event-wide-meta :is(.dw-event-micro-chip:has(.dw-event-tag-name), .dw-event-head-dur) {
+    display: none;
+  }
+}
+@container (width < 96px) {
+  .dw-event-left .dw-focus-count { display: none; }
+}
+@container (width < 124px) {
+  .dw-event-left .dw-prio-badge + .dw-focus-count { display: none; }
+}
+.dw-pool-card-meta:has(.dw-focus-count) .dw-pool-tag-inline {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.dw-pool-card-meta:has(.dw-focus-count) .dw-dur-chip { flex: none; }
+.dw-task-focus, .dw-focus-review, .dw-focus-note, .dw-focus-log {
+  font-variant-numeric: tabular-nums;
+}
+.dw-task-focus {
+  border-block: 1px solid var(--w-border);
+  color: var(--w-text-2);
+}
+.dw-task-focus > button, .dw-focus-group > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  padding: 0 4px;
+  min-height: 36px;
+  font-size: 13px;
+  background: none;
+  cursor: pointer;
+  color: var(--w-text-2);
+}
+.dw-task-focus > button strong { margin-left: auto; }
+.dw-task-focus strong, .dw-focus-review strong {
+  color: var(--w-text);
+  font-weight: 600;
+}
+.dw-task-focus > button:hover, .dw-focus-group > button:hover { background: var(--w-hover); }
+.dw-task-focus > button:active, .dw-focus-group > button:active { background: var(--w-hover-strong); }
+.dw-focus-review button:disabled, .dw-task-focus button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.dw-task-focus > button:focus-visible, .dw-focus-group > button:focus-visible,
+.dw-focus-hour span:focus-visible {
+  outline: 2px solid var(--w-focus-outline);
+  outline-offset: -2px;
+}
+.dw-focus-today, .dw-focus-note, .dw-focus-empty p, .dw-focus-loading {
+  font-size: 12px;
+  color: var(--w-text-2);
+}
+.dw-focus-today { padding: 0 4px 8px; }
+.dw-focus-empty { padding: 60px 16px; text-align: center; }
+.dw-focus-empty p { margin: 8px 0 0; }
+.dw-focus-loading {
+  padding: 16px;
+  background: var(--w-subtle);
+  border-radius: var(--w-radius-md);
+}
+.dw-focus-log { padding: 0 4px; }
+.dw-focus-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--w-border);
+  padding: 8px 0;
+  font-size: 12px;
+  color: var(--w-text);
+}
+.dw-focus-entry > div { min-width: 0; overflow-wrap: anywhere; }
+.dw-focus-entry > div:last-child { flex: none; text-align: right; }
+.dw-focus-entry time, .dw-focus-entry small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--w-text-2);
+}
+.dw-focus-summary {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  font-size: 12px;
+  color: var(--w-text-2);
+}
+.dw-focus-summary strong {
+  display: block;
+  font-size: 20px;
+  margin-top: 2px;
+}
+.dw-focus-summary > div:first-child strong { color: var(--w-accent-ink); }
+:root[data-style="terrazzo"] .dw-module[aria-label="多维看板"] .dw-tab-btn.is-active {
+  color: var(--w-seg-active-text);
+  border-color: var(--w-seg-thumb-border);
+  box-shadow: var(--w-seg-thumb-shadow);
+}
+.dw-focus-review .dw-tab-btn, .dw-focus-switch .dw-tab-btn {
+  height: 32px;
+  white-space: nowrap;
+}
+.dw-focus-trend, .dw-focus-slots { padding: 16px 24px; }
+.dw-focus-readout { color: var(--w-text-2); font-size: 13px; }
+.dw-focus-readout-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.dw-focus-readout-row .dw-focus-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  line-height: 1.4;
+}
+.dw-focus-readout-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--w-border-strong);
+  flex: none;
+}
+.dw-focus-readout-dot.is-active {
+  background: var(--w-accent-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--w-accent-ink) 24%, transparent);
+}
+.dw-focus-readout-date {
+  font-family: var(--w-font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--w-text);
+}
+.dw-focus-review .dw-focus-readout-dur {
+  color: var(--w-text-2);
+  font-weight: 600;
+}
+.dw-focus-review .dw-focus-readout-dur.is-active { color: var(--w-accent-ink); }
+.dw-focus-readout-sep {
+  color: var(--w-text-3);
+  opacity: 0.6;
+}
+.dw-focus-readout-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--w-text-3);
+}
+.dw-focus-plot {
+  position: relative;
+  height: 168px;
+  margin: 22px 12px 30px 56px;
+  font-size: 11px;
+  color: var(--w-text-3);
+}
+.dw-focus-plot:has(> input:focus-visible) {
+  outline: 2px solid var(--w-focus-outline);
+  outline-offset: 8px;
+  border-radius: var(--w-radius-sm);
+}
+.dw-focus-plot:has(> input:focus-visible) .dw-focus-marker span {
+  box-shadow: 0 0 0 2px var(--w-card), 0 0 0 4px var(--w-focus-outline);
+}
+.dw-focus-plot svg, .dw-focus-plot input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--w-accent-ink);
+}
+.dw-focus-plot svg {
+  overflow: visible;
+  pointer-events: none;
+}
+.dw-focus-plot input {
+  margin: 0;
+  opacity: 0;
+  cursor: crosshair;
+}
+.dw-focus-plot input:focus { outline: none; }
+.dw-focus-gridline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed var(--w-grid-line);
+  pointer-events: none;
+}
+.dw-focus-gridline.is-base {
+  border-top-style: solid;
+  border-top-color: var(--w-border);
+}
+.dw-focus-gridline span {
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 0;
+  font-family: var(--w-font-mono);
+  font-size: 11px;
+  color: var(--w-text-3);
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+.dw-focus-date {
+  position: absolute;
+  top: calc(100% + 10px);
+  font-family: var(--w-font-mono);
+  font-size: 11px;
+  color: var(--w-text-3);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.dw-focus-date.is-start { transform: translateX(0); }
+.dw-focus-date.is-end { transform: translateX(-100%); }
+.dw-focus-dot {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--w-card);
+  border: 1.75px solid var(--w-accent-ink);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.dw-focus-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed var(--w-accent-border);
+  pointer-events: none;
+}
+.dw-focus-marker span {
+  position: absolute;
+  left: -0.5px;
+  transform: translate(-50%, -50%);
+  width: 10px;
+  height: 10px;
+  background: var(--w-text-3);
+  border: 2px solid var(--w-card);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--w-border);
+}
+.dw-focus-marker span.is-active {
+  background: var(--w-accent-ink);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--w-accent-ink) 26%, transparent);
+}
+.dw-focus-matrix {
+  display: grid;
+  grid-template-columns: 34px repeat(24, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+  color: var(--w-text-2);
+  font-size: 12px;
+  margin-top: 12px;
+}
+.dw-focus-hour { display: contents; }
+.dw-focus-hour > span[role="img"] { height: 20px; border-radius: 2px; }
+.dw-focus-ranking { padding: 0 16px; }
+.dw-focus-group + .dw-focus-group { border-top: 1px solid var(--w-border); }
+.dw-focus-group > button {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1.25fr) minmax(0, 1fr) 50px 72px 160px;
+  gap: 8px;
+  min-height: 44px;
+  text-align: right;
+}
+.dw-focus-label {
+  text-align: left;
+  color: var(--w-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dw-focus-track {
+  background: var(--w-subtle);
+  height: 6px;
+}
+.dw-focus-track span {
+  display: block;
+  height: 100%;
+  background: var(--w-accent-ink);
+  transform-origin: left;
+}
+.dw-focus-group .dw-focus-log { padding: 0 4px 8px 28px; }
+.dw-focus-group .dw-focus-entry > div:first-child {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 16px;
+  align-items: center;
+}
+.dw-focus-group .dw-focus-entry time { margin: 0; flex: none; }
+@media (max-width: 680px) {
+  .dw-focus-summary { flex-wrap: wrap; gap: 12px; }
+  .dw-focus-summary strong { font-size: 16px; }
+  .dw-focus-group > button { grid-template-columns: 14px minmax(0, 1fr) 40px 48px; }
+  .dw-focus-group > button strong { grid-column: 2 / -1; padding-bottom: 8px; }
+  .dw-focus-group .dw-focus-track { display: none; }
+  .dw-focus-group .dw-focus-entry > div:first-child { display: block; }
+  .dw-focus-trend, .dw-focus-slots { padding: 14px 16px; }
+  .dw-focus-plot { margin: 20px 8px 28px 48px; }
+  .dw-focus-date:not(.is-start):not(.is-end):not(.is-only) { display: none; }
+}
