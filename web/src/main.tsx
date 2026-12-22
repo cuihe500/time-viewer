@@ -131,29 +131,41 @@ function AppRoot() {
 
   if (loadError) {
     return (
-      <main className="tv-auth-shell">
-        <section className="tv-auth-card">
-          <h1 className="tv-auth-title">无法连接到 Time Viewer 服务</h1>
-          <p className="tv-auth-sub">{loadError}</p>
-          <button type="button" className="dw-btn-primary tv-auth-submit" onClick={() => void refreshAuth()}>
-            重新连接
-          </button>
-        </section>
-      </main>
+      <div className="win-app tv-auth-app">
+        <header className="dw-titlebar tv-auth-titlebar">
+          <div className="dw-brand">
+            <div className="dw-brand-logo">
+              <img src="/logo.svg" alt="" width={26} height={26} />
+            </div>
+            <span className="dw-brand-name">Time Viewer</span>
+          </div>
+        </header>
+        <main className="tv-auth-stage">
+          <section className="tv-auth-status-card" role="alert">
+            <h1 className="tv-auth-title">无法连接到 Time Viewer 服务</h1>
+            <p className="tv-auth-sub">{loadError}</p>
+            <button type="button" className="dw-btn-primary tv-auth-submit" onClick={() => void refreshAuth()}>
+              重新连接
+            </button>
+          </section>
+        </main>
+      </div>
     );
   }
 
   if (!authStatus) {
     return (
-      <main className="startup" aria-busy="true">
-        <img className="startup-logo" src="/logo.svg" alt="" width={64} height={64} />
-        <h1>Time Viewer</h1>
-        <p className="startup-copy">把待办放进真实的一天。</p>
-        <p className="startup-status" role="status">
-          <span className="startup-spinner" aria-hidden="true" />
-          正在检查会话状态…
-        </p>
-      </main>
+      <div className="win-app tv-auth-app">
+        <main className="startup" aria-busy="true">
+          <img className="startup-logo" src="/logo.svg" alt="" width={56} height={56} />
+          <h1>Time Viewer</h1>
+          <p className="startup-copy">把待办放进真实的一天。</p>
+          <p className="startup-status" role="status">
+            <span className="startup-spinner" aria-hidden="true" />
+            正在检查会话状态…
+          </p>
+        </main>
+      </div>
     );
   }
 
