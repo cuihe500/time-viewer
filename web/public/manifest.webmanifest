@@ -1,0 +1,16 @@
+{
+  "name": "Time Viewer",
+  "short_name": "Time Viewer",
+  "description": "把待办放进真实的一天 — 跨平台时间编织工作台",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f8fb",
+  "theme_color": "#286df2",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

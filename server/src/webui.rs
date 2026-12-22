@@ -24,11 +24,20 @@ fn cache_control_for(path: &str) -> &'static str {
 
 fn asset_response(path: &str) -> Option<Response> {
     let file = WebAssets::get(path)?;
-    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    let mime = if path.ends_with(".webmanifest") {
+        "application/manifest+json; charset=utf-8".to_string()
+    } else if path.ends_with(".js") {
+        "text/javascript; charset=utf-8".to_string()
+    } else {
+        mime_guess::from_path(path)
+            .first_or_octet_stream()
+            .as_ref()
+            .to_string()
+    };
     Some(
         (
             [
-                (header::CONTENT_TYPE, mime.as_ref().to_string()),
+                (header::CONTENT_TYPE, mime),
                 (header::CACHE_CONTROL, cache_control_for(path).to_string()),
             ],
             file.data.into_owned(),
@@ -56,6 +65,14 @@ pub async fn serve_spa(uri: Uri) -> Response {
         if let Some(resp) = asset_response("index.html") {
             return resp;
         }
+    }
+    if WebAssets::get("index.html").is_some() {
+        return (
+            StatusCode::NOT_FOUND,
+            [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+            "Not Found",
+        )
+            .into_response();
     }
     (
         StatusCode::NOT_FOUND,

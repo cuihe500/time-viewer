@@ -90,6 +90,19 @@ function AppRoot() {
   }, []);
 
   useEffect(() => {
+    // Proactively retire any legacy v1.5 PWA Service Worker & CacheStorage entries.
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((reg) => reg.unregister())))
+        .catch(() => {});
+    }
+    if ("caches" in window) {
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+        .catch(() => {});
+    }
     void refreshAuth();
     return onUnauthorized(() => {
       setAuthStatus((prev) =>
