@@ -99,7 +99,12 @@ impl AppConfig {
         let app_version = env::var("APP_VERSION")
             .ok()
             .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+            .unwrap_or_else(|| {
+                option_env!("APP_VERSION")
+                    .filter(|v| !v.trim().is_empty())
+                    .unwrap_or(env!("CARGO_PKG_VERSION"))
+                    .to_string()
+            });
 
         Ok(Self {
             host,

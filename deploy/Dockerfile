@@ -32,7 +32,9 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=server-builder /build/server/target/release/time-viewer /app/time-viewer
 
-ENV APP_ENV=production \
+ARG APP_VERSION=1.0.0
+ENV APP_VERSION=${APP_VERSION} \
+    APP_ENV=production \
     APP_HOST=0.0.0.0 \
     APP_PORT=8080 \
     DATA_DIR=/data \
