@@ -4,10 +4,13 @@
 !.env.example
 deploy/deployment.md
 
-# Local data & uploads
+# Local runtime data & databases
 data/
 *.db
 *.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 
 # OS & editor files
 .DS_Store
@@ -16,12 +19,9 @@ Thumbs.db
 .vscode/
 *.swp
 
-# Go backend artifacts
-server/bin/
-server/tmp/
-server/coverage.out
-server/internal/webui/dist/*
-!server/internal/webui/dist/.gitkeep
+# Rust backend artifacts
+server/target/
+target/
 
 # Frontend artifacts
 web/node_modules/
