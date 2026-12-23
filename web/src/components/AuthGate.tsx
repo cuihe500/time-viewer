@@ -90,50 +90,64 @@ export function AuthGate({ status, onAuthenticated }: AuthGateProps) {
             </div>
 
             <div className="tv-auth-preview">
-              <div className="tv-auth-preview-row">
-                <span className="tv-auth-preview-hour font-mono tabular-nums">09:30</span>
-                <div className="tv-auth-preview-block ev-blue">
-                  <span className="tv-auth-preview-bar" />
-                  <div className="tv-auth-preview-body">
-                    <div className="tv-auth-preview-head">
-                      <span className="tv-auth-preview-title">核心方案梳理与排期</span>
-                      <span className="dw-badge-p1">P1</span>
+              <div className="tv-auth-preview-list">
+                <div className="tv-auth-preview-row">
+                  <span className="tv-auth-preview-hour font-mono tabular-nums">09:30</span>
+                  <div className="tv-auth-preview-block ev-blue">
+                    <span className="tv-auth-preview-bar" />
+                    <div className="tv-auth-preview-body">
+                      <div className="tv-auth-preview-head">
+                        <span className="tv-auth-preview-title">核心方案梳理与排期</span>
+                        <span className="dw-badge-p1">P1</span>
+                      </div>
+                      <span className="tv-auth-preview-meta font-mono tabular-nums">09:30 – 11:00 · 90m</span>
                     </div>
-                    <span className="tv-auth-preview-meta font-mono tabular-nums">09:30 – 11:00 · 90m</span>
+                  </div>
+                </div>
+
+                <div className="tv-auth-now-divider">
+                  <span className="tv-auth-now-dot" />
+                  <span className="tv-auth-now-line" />
+                </div>
+
+                <div className="tv-auth-preview-row">
+                  <span className="tv-auth-preview-hour font-mono tabular-nums">14:00</span>
+                  <div className="tv-auth-preview-block ev-emerald">
+                    <span className="tv-auth-preview-bar" />
+                    <div className="tv-auth-preview-body">
+                      <div className="tv-auth-preview-head">
+                        <span className="tv-auth-preview-title">番茄专注 · 深度执行</span>
+                        <span className="dw-badge-subtle font-mono">25m × 2</span>
+                      </div>
+                      <span className="tv-auth-preview-meta font-mono tabular-nums">14:00 – 15:00 · 60m</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="tv-auth-preview-row">
+                  <span className="tv-auth-preview-hour font-mono tabular-nums">16:30</span>
+                  <div className="tv-auth-preview-block ev-amber">
+                    <span className="tv-auth-preview-bar" />
+                    <div className="tv-auth-preview-body">
+                      <div className="tv-auth-preview-head">
+                        <span className="tv-auth-preview-title">每日复盘与明日安排</span>
+                        <span className="dw-badge-multi">重复</span>
+                      </div>
+                      <span className="tv-auth-preview-meta font-mono tabular-nums">16:30 – 17:15 · 45m</span>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              <div className="tv-auth-now-divider">
-                <span className="tv-auth-now-dot" />
-                <span className="tv-auth-now-line" />
-              </div>
-
-              <div className="tv-auth-preview-row">
-                <span className="tv-auth-preview-hour font-mono tabular-nums">14:00</span>
-                <div className="tv-auth-preview-block ev-emerald">
-                  <span className="tv-auth-preview-bar" />
-                  <div className="tv-auth-preview-body">
-                    <div className="tv-auth-preview-head">
-                      <span className="tv-auth-preview-title">番茄专注 · 深度执行</span>
-                      <span className="dw-badge-subtle font-mono">25m × 2</span>
-                    </div>
-                    <span className="tv-auth-preview-meta font-mono tabular-nums">14:00 – 15:00 · 60m</span>
-                  </div>
+              <div className="tv-auth-progress">
+                <div className="tv-auth-progress-head">
+                  <span className="tv-auth-progress-label">当日进度</span>
+                  <span className="tv-auth-progress-stats font-mono tabular-nums">
+                    2 / 3 已完成 · 专注 50m
+                  </span>
                 </div>
-              </div>
-
-              <div className="tv-auth-preview-row">
-                <span className="tv-auth-preview-hour font-mono tabular-nums">16:30</span>
-                <div className="tv-auth-preview-block ev-amber">
-                  <span className="tv-auth-preview-bar" />
-                  <div className="tv-auth-preview-body">
-                    <div className="tv-auth-preview-head">
-                      <span className="tv-auth-preview-title">每日复盘与明日安排</span>
-                      <span className="dw-badge-multi">重复</span>
-                    </div>
-                    <span className="tv-auth-preview-meta font-mono tabular-nums">16:30 – 17:15 · 45m</span>
-                  </div>
+                <div className="tv-auth-progress-track">
+                  <div className="tv-auth-progress-fill" />
                 </div>
               </div>
             </div>
@@ -217,94 +231,135 @@ export function AuthGate({ status, onAuthenticated }: AuthGateProps) {
             )}
 
             <form className="tv-auth-form" onSubmit={(e) => void handleSubmit(e)}>
-              <div className="tv-auth-field">
-                <label className="dw-field-label" htmlFor="tv-auth-username">
-                  用户名
-                </label>
-                <input
-                  id="tv-auth-username"
-                  type="text"
-                  className="dw-input tv-auth-input"
-                  autoComplete="username"
-                  autoFocus
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="3–32 位小写字母、数字或 _ - ."
-                  disabled={busy}
-                  required
-                />
-              </div>
+              {mode === "register" ? (
+                <>
+                  <div className="tv-auth-row-2">
+                    <div className="tv-auth-field">
+                      <label className="dw-field-label" htmlFor="tv-auth-username">
+                        用户名
+                      </label>
+                      <input
+                        id="tv-auth-username"
+                        type="text"
+                        className="dw-input tv-auth-input"
+                        autoComplete="username"
+                        autoFocus
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        placeholder="小写字母、数字或 _ -"
+                        disabled={busy}
+                        required
+                      />
+                    </div>
 
-              {mode === "register" && (
-                <div className="tv-auth-field">
-                  <label className="dw-field-label" htmlFor="tv-auth-display-name">
-                    显示名称 <span className="tv-auth-optional">（可选）</span>
-                  </label>
-                  <input
-                    id="tv-auth-display-name"
-                    type="text"
-                    className="dw-input tv-auth-input"
-                    autoComplete="nickname"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="例如：Alex"
-                    disabled={busy}
-                  />
-                </div>
-              )}
+                    <div className="tv-auth-field">
+                      <label className="dw-field-label" htmlFor="tv-auth-display-name">
+                        显示名称 <span className="tv-auth-optional">（可选）</span>
+                      </label>
+                      <input
+                        id="tv-auth-display-name"
+                        type="text"
+                        className="dw-input tv-auth-input"
+                        autoComplete="nickname"
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        placeholder="例如：Alex"
+                        disabled={busy}
+                      />
+                    </div>
+                  </div>
 
-              <div className="tv-auth-field">
-                <label className="dw-field-label" htmlFor="tv-auth-password">
-                  密码
-                </label>
-                <input
-                  id="tv-auth-password"
-                  type="password"
-                  className="dw-input tv-auth-input"
-                  autoComplete={mode === "register" ? "new-password" : "current-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="至少 8 位字符"
-                  disabled={busy}
-                  required
-                />
-              </div>
+                  <div className="tv-auth-row-2">
+                    <div className="tv-auth-field">
+                      <label className="dw-field-label" htmlFor="tv-auth-password">
+                        密码
+                      </label>
+                      <input
+                        id="tv-auth-password"
+                        type="password"
+                        className="dw-input tv-auth-input"
+                        autoComplete="new-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="至少 8 位字符"
+                        disabled={busy}
+                        required
+                      />
+                    </div>
 
-              {mode === "register" && (
-                <div className="tv-auth-field">
-                  <label className="dw-field-label" htmlFor="tv-auth-confirm-password">
-                    确认密码
-                  </label>
-                  <input
-                    id="tv-auth-confirm-password"
-                    type="password"
-                    className="dw-input tv-auth-input"
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="再次输入密码"
-                    disabled={busy}
-                    required
-                  />
-                </div>
-              )}
+                    <div className="tv-auth-field">
+                      <label className="dw-field-label" htmlFor="tv-auth-confirm-password">
+                        确认密码
+                      </label>
+                      <input
+                        id="tv-auth-confirm-password"
+                        type="password"
+                        className="dw-input tv-auth-input"
+                        autoComplete="new-password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="再次输入密码"
+                        disabled={busy}
+                        required
+                      />
+                    </div>
+                  </div>
 
-              {mode === "register" && needsInvite && (
-                <div className="tv-auth-field">
-                  <label className="dw-field-label" htmlFor="tv-auth-invite-code">
-                    邀请码
-                  </label>
-                  <input
-                    id="tv-auth-invite-code"
-                    type="text"
-                    className="dw-input tv-auth-input font-mono tv-auth-code-input"
-                    value={inviteCode}
-                    onChange={(e) => setInviteCode(e.target.value)}
-                    placeholder="TV-XXXX-XXXX-XXXX"
-                    disabled={busy}
-                    required
-                  />
-                </div>
+                  {needsInvite && (
+                    <div className="tv-auth-field">
+                      <label className="dw-field-label" htmlFor="tv-auth-invite-code">
+                        邀请码
+                      </label>
+                      <input
+                        id="tv-auth-invite-code"
+                        type="text"
+                        className="dw-input tv-auth-input font-mono tv-auth-code-input"
+                        value={inviteCode}
+                        onChange={(e) => setInviteCode(e.target.value)}
+                        placeholder="TV-XXXX-XXXX-XXXX"
+                        disabled={busy}
+                        required
+                      />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="tv-auth-field">
+                    <label className="dw-field-label" htmlFor="tv-auth-username">
+                      用户名
+                    </label>
+                    <input
+                      id="tv-auth-username"
+                      type="text"
+                      className="dw-input tv-auth-input"
+                      autoComplete="username"
+                      autoFocus
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="3–32 位小写字母、数字或 _ - ."
+                      disabled={busy}
+                      required
+                    />
+                  </div>
+
+                  <div className="tv-auth-field">
+                    <label className="dw-field-label" htmlFor="tv-auth-password">
+                      密码
+                    </label>
+                    <input
+                      id="tv-auth-password"
+                      type="password"
+                      className="dw-input tv-auth-input"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="至少 8 位字符"
+                      disabled={busy}
+                      required
+                    />
+                  </div>
+                </>
               )}
 
               {error && (
