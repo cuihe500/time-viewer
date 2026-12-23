@@ -1,43 +1,12 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import { loginAccount, registerAccount } from "../api/client";
 import { Logo } from "../logo";
-import type { AuthStatus, AuthUser, ThemeMode, ThemeStyle } from "../types/timeviewer";
+import type { AuthStatus, AuthUser } from "../types/timeviewer";
 import { formatDateLongCn, getDateSubtitle, shanghaiNowParts } from "../utils/dateUtils";
-import {
-  applyDocumentTheme,
-  applyDocumentThemeStyle,
-  nextThemeMode,
-  normalizeThemeMode,
-  readThemeStyleBootCache,
-  resolveThemeMode,
-  THEME_BOOT_STORAGE_KEY,
-  THEME_MODE_LABELS,
-  useSystemPrefersDark,
-  writeThemeBootCache,
-} from "../utils/theme";
-import { ThemeModeIcon } from "./ThemeModeIcon";
 
 interface AuthGateProps {
   status: AuthStatus;
   onAuthenticated: (user: AuthUser) => void;
-}
-
-const STYLE_OPTIONS: readonly { value: ThemeStyle; label: string }[] = [
-  { value: "skylight", label: "天光" },
-  { value: "coral", label: "棉纸" },
-  { value: "terrazzo", label: "建筑" },
-];
-
-function readInitialThemeMode(): ThemeMode {
-  if (typeof window === "undefined") return "system";
-  try {
-    const raw = window.localStorage.getItem(THEME_BOOT_STORAGE_KEY);
-    if (!raw) return "system";
-    const parsed = JSON.parse(raw) as { mode?: unknown };
-    return normalizeThemeMode(parsed.mode);
-  } catch {
-    return "system";
-  }
 }
 
 export function AuthGate({ status, onAuthenticated }: AuthGateProps) {
@@ -50,17 +19,6 @@ export function AuthGate({ status, onAuthenticated }: AuthGateProps) {
   const [inviteCode, setInviteCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  const systemPrefersDark = useSystemPrefersDark();
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => readInitialThemeMode());
-  const [themeStyle, setThemeStyle] = useState<ThemeStyle>(() => readThemeStyleBootCache());
-  const resolvedTheme = resolveThemeMode(themeMode, systemPrefersDark);
-
-  useEffect(() => {
-    applyDocumentTheme(resolvedTheme);
-    applyDocumentThemeStyle(themeStyle);
-    writeThemeBootCache(themeMode, resolvedTheme, themeStyle);
-  }, [themeMode, resolvedTheme, themeStyle]);
 
   const { todayLabel, subtitle } = useMemo(() => {
     const { date } = shanghaiNowParts();
@@ -106,7 +64,6 @@ export function AuthGate({ status, onAuthenticated }: AuthGateProps) {
   }
 
   const needsInvite = !firstRun && !status.allowOpenRegister;
-  const nextMode = nextThemeMode(themeMode);
 
   return (
     <div className="win-app tv-auth-app">
@@ -116,31 +73,6 @@ export function AuthGate({ status, onAuthenticated }: AuthGateProps) {
             <Logo />
           </div>
           <span className="dw-brand-name">Time Viewer</span>
-        </div>
-
-        <div className="dw-titlebar-right">
-          <div className="tv-auth-style-seg" role="group" aria-label="界面风格">
-            {STYLE_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                className={`tv-auth-style-btn${themeStyle === opt.value ? " is-active" : ""}`}
-                onClick={() => setThemeStyle(opt.value)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            className="dw-win-btn tv-auth-theme-btn"
-            aria-label={`切换外观：当前${THEME_MODE_LABELS[themeMode]}，点击切换为${THEME_MODE_LABELS[nextMode]}`}
-            title={`${THEME_MODE_LABELS[themeMode]}（点击切换为${THEME_MODE_LABELS[nextMode]}）`}
-            onClick={() => setThemeMode(nextMode)}
-          >
-            <ThemeModeIcon mode={themeMode} size={16} />
-          </button>
         </div>
       </header>
 
