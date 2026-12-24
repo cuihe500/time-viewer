@@ -97,6 +97,11 @@ test("mergeWorkbenchSnapshot preserves day scroll when leaving month view and vi
   const afterDayZero = mergeWorkbenchSnapshot(afterMonth, { dayScrollTop: 0 });
   assert.equal(afterDayZero?.dayScrollTop, 0);
   assert.equal(afterDayZero?.monthScrollTop, 185);
+
+  const afterWeek = mergeWorkbenchSnapshot(afterDayZero, { weekScrollTop: 512 });
+  assert.equal(afterWeek?.dayScrollTop, 0);
+  assert.equal(afterWeek?.weekScrollTop, 512);
+  assert.equal(afterWeek?.monthScrollTop, 185);
 });
 
 test("all non-workbench modules preserve and restore their snapshots on direct switches and history steps", () => {

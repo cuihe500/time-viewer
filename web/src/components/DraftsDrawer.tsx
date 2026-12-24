@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Draft } from "../types/timeviewer";
 import { formatRelativeTimestamp } from "../utils/dateUtils";
+import { formatTaskNotePreview } from "../utils/markdownNote";
 import { useSaveAttempt } from "../utils/useSaveAttempt";
 import { tip } from "./TooltipHost";
 
@@ -68,7 +69,9 @@ export function DraftsDrawer({
           {drafts.length === 0 ? (
             <div className="dw-empty-state">暂无未提交草稿</div>
           ) : (
-            drafts.map((d) => (
+            drafts.map((d) => {
+              const notePreview = formatTaskNotePreview(d.note);
+              return (
               <div
                 key={d.id}
                 role="button"
@@ -90,7 +93,7 @@ export function DraftsDrawer({
                     {formatRelativeTimestamp(d.updatedAt, todayDate)}
                   </span>
                 </div>
-                {d.note && (
+                {notePreview && (
                   <div
                     style={{
                       fontSize: 12,
@@ -104,7 +107,7 @@ export function DraftsDrawer({
                       wordBreak: "break-all",
                     }}
                   >
-                    {d.note}
+                    {notePreview}
                   </div>
                 )}
                 <div
@@ -132,7 +135,8 @@ export function DraftsDrawer({
                   </button>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       </aside>

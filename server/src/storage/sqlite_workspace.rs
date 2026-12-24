@@ -18,14 +18,15 @@ use crate::error::{AppError, AppResult};
 use crate::holiday_calendar::Snapshot as HolidaySnapshot;
 use crate::models::{
     normalize_recurring_input, normalize_task_input, rule_occurs_on, subtask_date_fits,
-    validate_subtask_schedule, DraftDto, DraftInput, PomodoroDailyStatDto, PomodoroScope,
-    PomodoroSession, PomodoroTargetStat, PostponeRecurringOccurrenceInput,
-    PostponeRecurringResultDto, RecurringOccurrenceDto, RecurringOccurrenceRecord,
-    RecurringOccurrenceStateInput, RecurringRuleDto, RecurringRuleInput,
+    task_cancel_block_reason, validate_note_group_name, validate_note_linked_date,
+    validate_subtask_schedule, DraftDto, DraftInput, NoteDto, NoteGroupDto, NoteInput,
+    PomodoroDailyStatDto, PomodoroScope, PomodoroSession, PomodoroTargetStat,
+    PostponeRecurringOccurrenceInput, PostponeRecurringResultDto, RecurringOccurrenceDto,
+    RecurringOccurrenceRecord, RecurringOccurrenceStateInput, RecurringRuleDto, RecurringRuleInput,
     RecurringSubtaskTemplateDto, RescheduleRecurringOccurrenceInput, RescheduleRecurringResultDto,
     SubtaskDto, SubtaskInput, SubtaskSchedule, TagDto, TaskDto, TaskInput, TaskScheduleChange,
-    UndoPostponeRecurringOccurrenceInput, WorkspaceBackup, WorkspaceSnapshotDto, DEFAULT_TAGS,
-    DEFAULT_UI_SETTINGS,
+    TrashKind, UndoPostponeRecurringOccurrenceInput, UndoRestartTaskInput, WorkspaceBackup,
+    WorkspaceSnapshotDto, DEFAULT_TAGS, DEFAULT_UI_SETTINGS,
 };
 
 const WORKSPACE_SCHEMA_SQL: &str = r#"
@@ -37,7 +38,8 @@ const WORKSPACE_SCHEMA_SQL: &str = r#"
         name TEXT NOT NULL UNIQUE,
         color TEXT NOT NULL,
         sort_order INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        parent_id TEXT NOT NULL DEFAULT ''
     );
 
     CREATE TABLE IF NOT EXISTS tasks (
@@ -55,7 +57,8 @@ const WORKSPACE_SCHEMA_SQL: &str = r#"
         date_end TEXT NOT NULL,
         deleted_at TEXT NULL,
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        cancelled_at TEXT NULL
     );
 
     CREATE INDEX IF NOT EXISTS idx_tasks_mode_date ON tasks(mode, date) WHERE deleted_at IS NULL;
@@ -75,7 +78,9 @@ const WORKSPACE_SCHEMA_SQL: &str = r#"
             (scheduled_date IS NOT NULL AND scheduled_start_min IS NOT NULL AND scheduled_duration IS NOT NULL
              AND scheduled_start_min BETWEEN 0 AND 1425 AND scheduled_start_min % 5 = 0
              AND scheduled_duration BETWEEN 15 AND 1440 - scheduled_start_min AND scheduled_duration % 5 = 0)
-        )
+        ),
+        auto_completed_by_parent INTEGER NOT NULL DEFAULT 0
+            CHECK (auto_completed_by_parent IN (0, 1) AND (auto_completed_by_parent = 0 OR done != 0))
     );
 
     CREATE INDEX IF NOT EXISTS idx_subtasks_task ON task_subtasks(task_id, sort_order);
@@ -93,6 +98,39 @@ const WORKSPACE_SCHEMA_SQL: &str = r#"
         date_end TEXT NOT NULL,
         updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS note_groups (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS notes (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '',
+        content TEXT NOT NULL DEFAULT '',
+        tag_id TEXT NOT NULL DEFAULT '',
+        group_id TEXT NOT NULL DEFAULT '',
+        pinned INTEGER NOT NULL DEFAULT 0,
+        linked_date TEXT NOT NULL DEFAULT '',
+        deleted_at TEXT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_notes_active
+        ON notes(pinned DESC, updated_at DESC)
+        WHERE deleted_at IS NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_notes_deleted
+        ON notes(deleted_at DESC)
+        WHERE deleted_at IS NOT NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_notes_group
+        ON notes(group_id)
+        WHERE deleted_at IS NULL;
 
     CREATE TABLE IF NOT EXISTS recurring_rules (
         id TEXT PRIMARY KEY,
@@ -150,7 +188,7 @@ const WORKSPACE_SCHEMA_SQL: &str = r#"
 "#;
 
 const SELECT_SUBTASKS: &str = "SELECT id, text, done, completed_at, scheduled_date,
-    scheduled_start_min, scheduled_duration, task_id FROM task_subtasks";
+    scheduled_start_min, scheduled_duration, auto_completed_by_parent, task_id FROM task_subtasks";
 
 fn decode_subtask(row: &Row<'_>) -> rusqlite::Result<SubtaskDto> {
     Ok(SubtaskDto {
@@ -166,6 +204,32 @@ fn decode_subtask(row: &Row<'_>) -> rusqlite::Result<SubtaskDto> {
             }),
             None => None,
         },
+        auto_completed_by_parent: row.get::<_, i64>(7)? != 0,
+    })
+}
+
+fn map_note_group_row(r: &Row<'_>) -> rusqlite::Result<NoteGroupDto> {
+    Ok(NoteGroupDto {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        sort_order: r.get(2)?,
+        created_at: r.get(3)?,
+        updated_at: r.get(4)?,
+    })
+}
+
+fn map_note_row(r: &Row<'_>) -> rusqlite::Result<NoteDto> {
+    Ok(NoteDto {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        content: r.get(2)?,
+        tag_id: r.get(3)?,
+        group_id: r.get(4)?,
+        pinned: r.get::<_, i64>(5)? != 0,
+        linked_date: r.get(6)?,
+        deleted_at: r.get(7)?,
+        created_at: r.get(8)?,
+        updated_at: r.get(9)?,
     })
 }
 
@@ -181,10 +245,59 @@ impl SqliteWorkspace {
         }
         let mut connection = Connection::open(path)?;
         connection.execute_batch(WORKSPACE_SCHEMA_SQL)?;
+        Self::migrate_existing_schema(&connection)?;
         let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         Self::seed_defaults(&tx)?;
         tx.commit()?;
         Ok(Self { connection })
+    }
+
+    fn migrate_existing_schema(conn: &Connection) -> AppResult<()> {
+        let has_tag_parent: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('tags') WHERE name = 'parent_id')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_tag_parent {
+            conn.execute_batch("ALTER TABLE tags ADD COLUMN parent_id TEXT NOT NULL DEFAULT '';")?;
+        }
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_tags_parent ON tags(parent_id, sort_order, created_at);",
+        )?;
+
+        let has_cancelled: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('tasks') WHERE name = 'cancelled_at')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_cancelled {
+            conn.execute_batch("ALTER TABLE tasks ADD COLUMN cancelled_at TEXT NULL;")?;
+        }
+
+        let has_auto_done: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('task_subtasks') WHERE name = 'auto_completed_by_parent')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_auto_done {
+            conn.execute_batch(
+                "ALTER TABLE task_subtasks ADD COLUMN auto_completed_by_parent INTEGER NOT NULL DEFAULT 0
+                 CHECK (auto_completed_by_parent IN (0, 1) AND (auto_completed_by_parent = 0 OR done != 0));",
+            )?;
+        }
+
+        let has_note_group_id: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('notes') WHERE name = 'group_id')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_note_group_id {
+            conn.execute_batch("ALTER TABLE notes ADD COLUMN group_id TEXT NOT NULL DEFAULT '';")?;
+        }
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_notes_group ON notes(group_id) WHERE deleted_at IS NULL;",
+        )?;
+        Ok(())
     }
 
     fn seed_defaults(tx: &Transaction<'_>) -> AppResult<()> {
@@ -256,6 +369,9 @@ impl SqliteWorkspace {
             tasks: self.list_tasks(false)?,
             trash: self.list_tasks(true)?,
             drafts: self.list_drafts()?,
+            note_groups: self.list_note_groups()?,
+            notes: self.list_notes(false)?,
+            trashed_notes: self.list_notes(true)?,
             recurring_rules: self.list_recurring_rules()?,
             archived_recurring_rules: self.list_archived_recurring_rules()?,
             settings: self.list_ui_settings()?,
@@ -265,24 +381,29 @@ impl SqliteWorkspace {
     // ---- Tags ----
 
     pub fn list_tags(&self) -> AppResult<Vec<TagDto>> {
-        let mut stmt = self
-            .connection
-            .prepare("SELECT id, name, color FROM tags ORDER BY sort_order ASC, created_at ASC")?;
+        let mut stmt = self.connection.prepare(
+            "SELECT id, name, color, parent_id FROM tags ORDER BY sort_order ASC, created_at ASC",
+        )?;
         let rows = stmt
             .query_map([], |r| {
                 Ok(TagDto {
                     id: r.get(0)?,
                     name: r.get(1)?,
                     color: r.get(2)?,
+                    parent_id: r.get(3)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
-    pub fn create_tag(&mut self, name: &str, color: &str) -> AppResult<TagDto> {
+    pub fn create_tag(
+        &mut self,
+        name: &str,
+        color: &str,
+        parent_id: Option<&str>,
+    ) -> AppResult<TagDto> {
         let clean_name = validate_tag_name(name)?;
-        let parsed_color = TagColor::parse(color)?;
         let exists: bool = self
             .connection
             .query_row(
@@ -295,6 +416,28 @@ impl SqliteWorkspace {
         if exists {
             return Err(AppError::Domain(format!("标签「{clean_name}」已存在")));
         }
+
+        let clean_parent = parent_id.map(str::trim).unwrap_or("");
+        let resolved_color = if !clean_parent.is_empty() {
+            let parent_row: Option<(String, String)> = self
+                .connection
+                .query_row(
+                    "SELECT parent_id, color FROM tags WHERE id = ?1",
+                    [clean_parent],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((parent_parent_id, parent_color)) = parent_row else {
+                return Err(AppError::NotFound("找不到指定的父标签".into()));
+            };
+            if !parent_parent_id.is_empty() {
+                return Err(AppError::Domain("二级标签下不能再创建子标签".into()));
+            }
+            parent_color
+        } else {
+            TagColor::parse(color)?.as_str().to_string()
+        };
+
         let next_order: i64 = self.connection.query_row(
             "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM tags",
             [],
@@ -302,27 +445,34 @@ impl SqliteWorkspace {
         )?;
         let id = format!("tg-{}", Uuid::new_v4());
         self.connection.execute(
-            "INSERT INTO tags (id, name, color, sort_order, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, clean_name, parsed_color.as_str(), next_order, now_rfc3339()],
+            "INSERT INTO tags (id, name, color, sort_order, created_at, parent_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, clean_name, resolved_color, next_order, now_rfc3339(), clean_parent],
         )?;
         Ok(TagDto {
             id,
             name: clean_name,
-            color: parsed_color.as_str().to_string(),
+            color: resolved_color,
+            parent_id: clean_parent.to_string(),
         })
     }
 
-    pub fn update_tag(&mut self, tag_id: &str, name: &str, color: &str) -> AppResult<TagDto> {
+    pub fn update_tag(
+        &mut self,
+        tag_id: &str,
+        name: &str,
+        color: &str,
+        parent_id: Option<&str>,
+    ) -> AppResult<TagDto> {
         let clean_name = validate_tag_name(name)?;
-        let parsed_color = TagColor::parse(color)?;
-        let found: bool = self
+        let existing_parent: Option<String> = self
             .connection
-            .query_row("SELECT 1 FROM tags WHERE id = ?1", [tag_id], |_| Ok(true))
-            .optional()?
-            .unwrap_or(false);
-        if !found {
+            .query_row("SELECT parent_id FROM tags WHERE id = ?1", [tag_id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let Some(existing_parent_id) = existing_parent else {
             return Err(AppError::NotFound("找不到指定标签".into()));
-        }
+        };
         let conflict: bool = self
             .connection
             .query_row(
@@ -335,35 +485,134 @@ impl SqliteWorkspace {
         if conflict {
             return Err(AppError::Domain(format!("标签「{clean_name}」已存在")));
         }
-        self.connection.execute(
-            "UPDATE tags SET name = ?1, color = ?2 WHERE id = ?3",
-            params![clean_name, parsed_color.as_str(), tag_id],
+
+        let final_parent_id = match parent_id {
+            Some(raw) => raw.trim().to_string(),
+            None => existing_parent_id,
+        };
+        if final_parent_id == tag_id {
+            return Err(AppError::Domain("标签不能将自身设为父标签".into()));
+        }
+
+        let resolved_color = if !final_parent_id.is_empty() {
+            let has_children: bool = self.connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM tags WHERE parent_id = ?1)",
+                [tag_id],
+                |r| r.get(0),
+            )?;
+            if has_children {
+                return Err(AppError::Domain(
+                    "该标签下已有二级标签，无法转为二级标签".into(),
+                ));
+            }
+            let parent_row: Option<(String, String)> = self
+                .connection
+                .query_row(
+                    "SELECT parent_id, color FROM tags WHERE id = ?1",
+                    [&final_parent_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((parent_parent_id, parent_color)) = parent_row else {
+                return Err(AppError::NotFound("找不到指定的父标签".into()));
+            };
+            if !parent_parent_id.is_empty() {
+                return Err(AppError::Domain("不能将标签移动到二级标签下".into()));
+            }
+            parent_color
+        } else {
+            TagColor::parse(color)?.as_str().to_string()
+        };
+
+        let tx = self.connection.transaction()?;
+        tx.execute(
+            "UPDATE tags SET name = ?1, color = ?2, parent_id = ?3 WHERE id = ?4",
+            params![clean_name, resolved_color, final_parent_id, tag_id],
         )?;
+        if final_parent_id.is_empty() {
+            tx.execute(
+                "UPDATE tags SET color = ?1 WHERE parent_id = ?2",
+                params![resolved_color, tag_id],
+            )?;
+        }
+        tx.commit()?;
         Ok(TagDto {
             id: tag_id.to_string(),
             name: clean_name,
-            color: parsed_color.as_str().to_string(),
+            color: resolved_color,
+            parent_id: final_parent_id,
         })
     }
 
     pub fn delete_tag(&mut self, tag_id: &str) -> AppResult<()> {
-        let count: i64 = self
-            .connection
-            .query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))?;
-        if count <= 1 {
-            return Err(AppError::Domain("至少保留 1 个任务标签".into()));
-        }
         let tx = self.connection.transaction()?;
-        let deleted = tx.execute("DELETE FROM tags WHERE id = ?1", [tag_id])?;
-        if deleted == 0 {
+        let parent_id: Option<String> = tx
+            .query_row("SELECT parent_id FROM tags WHERE id = ?1", [tag_id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let Some(parent_id) = parent_id else {
             return Err(AppError::NotFound("找不到指定标签".into()));
+        };
+
+        let total_count: i64 =
+            tx.query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))?;
+
+        if !parent_id.is_empty() {
+            if total_count <= 1 {
+                return Err(AppError::Domain("至少保留 1 个任务标签".into()));
+            }
+            let parent_exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM tags WHERE id = ?1)",
+                [&parent_id],
+                |r| r.get(0),
+            )?;
+            let fallback_tag_id = if parent_exists {
+                parent_id.as_str()
+            } else {
+                ""
+            };
+            tx.execute("DELETE FROM tags WHERE id = ?1", [tag_id])?;
+            tx.execute(
+                "UPDATE tasks SET tag_id = ?1 WHERE tag_id = ?2",
+                params![fallback_tag_id, tag_id],
+            )?;
+            tx.execute(
+                "UPDATE drafts SET tag_id = ?1 WHERE tag_id = ?2",
+                params![fallback_tag_id, tag_id],
+            )?;
+            tx.execute(
+                "UPDATE notes SET tag_id = ?1 WHERE tag_id = ?2",
+                params![fallback_tag_id, tag_id],
+            )?;
+            tx.execute(
+                "UPDATE recurring_rules SET tag_id = ?1 WHERE tag_id = ?2",
+                params![fallback_tag_id, tag_id],
+            )?;
+        } else {
+            let child_ids: Vec<String> = {
+                let mut stmt = tx.prepare("SELECT id FROM tags WHERE parent_id = ?1")?;
+                let rows = stmt
+                    .query_map([tag_id], |r| r.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                rows
+            };
+            let remove_count = 1 + child_ids.len() as i64;
+            if total_count <= remove_count {
+                return Err(AppError::Domain("至少保留 1 个任务标签".into()));
+            }
+            tx.execute("DELETE FROM tags WHERE parent_id = ?1", [tag_id])?;
+            tx.execute("DELETE FROM tags WHERE id = ?1", [tag_id])?;
+            for removed_id in std::iter::once(tag_id).chain(child_ids.iter().map(String::as_str)) {
+                tx.execute("UPDATE tasks SET tag_id = '' WHERE tag_id = ?1", [removed_id])?;
+                tx.execute("UPDATE drafts SET tag_id = '' WHERE tag_id = ?1", [removed_id])?;
+                tx.execute("UPDATE notes SET tag_id = '' WHERE tag_id = ?1", [removed_id])?;
+                tx.execute(
+                    "UPDATE recurring_rules SET tag_id = '' WHERE tag_id = ?1",
+                    [removed_id],
+                )?;
+            }
         }
-        tx.execute("UPDATE tasks SET tag_id = '' WHERE tag_id = ?1", [tag_id])?;
-        tx.execute("UPDATE drafts SET tag_id = '' WHERE tag_id = ?1", [tag_id])?;
-        tx.execute(
-            "UPDATE recurring_rules SET tag_id = '' WHERE tag_id = ?1",
-            [tag_id],
-        )?;
         tx.commit()?;
         Ok(())
     }
@@ -375,7 +624,7 @@ impl SqliteWorkspace {
             .connection
             .prepare(&format!("{SELECT_SUBTASKS} ORDER BY sort_order, rowid"))?;
         let mut map: HashMap<String, Vec<SubtaskDto>> = HashMap::new();
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(7)?, decode_subtask(r)?)))?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(8)?, decode_subtask(r)?)))?;
         for row in rows {
             let (task_id, sub) = row?;
             map.entry(task_id).or_default().push(sub);
@@ -401,10 +650,48 @@ impl SqliteWorkspace {
         now: &str,
     ) -> AppResult<()> {
         tx.execute(
-            "UPDATE task_subtasks SET done = ?3, completed_at = ?4
-             WHERE task_id = ?1 AND id = ?2 AND done != ?3",
+            "UPDATE task_subtasks
+             SET done = ?3,
+                 completed_at = CASE WHEN done != ?3 THEN ?4 ELSE completed_at END,
+                 auto_completed_by_parent = 0
+             WHERE task_id = ?1 AND id = ?2",
             params![task_id, id, i64::from(done), done.then_some(now)],
         )?;
+        Ok(())
+    }
+
+    fn cascade_parent_done_to_subtasks(
+        tx: &Transaction<'_>,
+        task_id: &str,
+        parent_done: bool,
+        skip_ids: &HashSet<String>,
+        now: &str,
+    ) -> AppResult<()> {
+        let mut stmt = tx.prepare("SELECT id FROM task_subtasks WHERE task_id = ?1")?;
+        let ids = stmt
+            .query_map([task_id], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        for id in ids {
+            if skip_ids.contains(&id) {
+                continue;
+            }
+            if parent_done {
+                tx.execute(
+                    "UPDATE task_subtasks
+                     SET done = 1, completed_at = ?3, auto_completed_by_parent = 1
+                     WHERE task_id = ?1 AND id = ?2 AND done = 0",
+                    params![task_id, id, now],
+                )?;
+            } else {
+                tx.execute(
+                    "UPDATE task_subtasks
+                     SET done = 0, completed_at = NULL, auto_completed_by_parent = 0
+                     WHERE task_id = ?1 AND id = ?2 AND auto_completed_by_parent = 1",
+                    params![task_id, id],
+                )?;
+            }
+        }
         Ok(())
     }
 
@@ -414,11 +701,14 @@ impl SqliteWorkspace {
         input: Vec<SubtaskInput>,
         changed_done: Option<&[String]>,
         clear_conflicts: bool,
+        parent_done_transition: Option<bool>,
         now: &str,
     ) -> AppResult<()> {
         let task = Self::read_task(tx, task_id)?;
         let mut kept = HashSet::new();
-        let existing: HashSet<_> = task.subtasks.iter().map(|s| s.id.as_str()).collect();
+        let mut explicit_ids = HashSet::new();
+        let existing_map: HashMap<&str, &SubtaskDto> =
+            task.subtasks.iter().map(|s| (s.id.as_str(), s)).collect();
         let changed_done = changed_done.map(|ids| ids.iter().collect::<HashSet<_>>());
         for (order, sub) in input.into_iter().enumerate() {
             let text = sub.text.trim();
@@ -432,27 +722,35 @@ impl SqliteWorkspace {
             if !kept.insert(id.clone()) {
                 return Err(AppError::Schema(format!("重复的子任务 ID：{id}")));
             }
-            if existing.contains(id.as_str()) {
+            if let Some(old) = existing_map.get(id.as_str()) {
                 tx.execute(
                     "UPDATE task_subtasks SET text = ?3, sort_order = ?4 WHERE task_id = ?1 AND id = ?2",
                     params![task_id, id, text, order as i64],
                 )?;
-                if changed_done.as_ref().map_or(true, |ids| ids.contains(&id)) {
+                let explicit_done = match &changed_done {
+                    Some(ids) => ids.contains(&id),
+                    None => sub.done != old.done,
+                };
+                if explicit_done {
                     Self::write_subtask_done(tx, task_id, &id, sub.done, now)?;
+                    explicit_ids.insert(id.clone());
                 }
             } else {
+                let auto_by_parent = sub.done && task.done && sub.auto_completed_by_parent;
                 tx.execute(
-                    "INSERT INTO task_subtasks (id, task_id, text, done, sort_order, completed_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    "INSERT INTO task_subtasks (id, task_id, text, done, sort_order, completed_at, auto_completed_by_parent)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![
                         id,
                         task_id,
                         text,
                         i64::from(sub.done),
                         order as i64,
-                        sub.done.then_some(now)
+                        sub.done.then_some(now),
+                        i64::from(auto_by_parent)
                     ],
                 )?;
+                explicit_ids.insert(id.clone());
             }
         }
         let mut conflicts = Vec::new();
@@ -493,16 +791,19 @@ impl SqliteWorkspace {
                 conflicts.join("、")
             )));
         }
+        if let Some(parent_done) = parent_done_transition {
+            Self::cascade_parent_done_to_subtasks(tx, task_id, parent_done, &explicit_ids, now)?;
+        }
         Ok(())
     }
 
     pub fn list_tasks(&self, deleted_only: bool) -> AppResult<Vec<TaskDto>> {
         let mut subtasks_map = self.load_subtasks_map()?;
         let sql = if deleted_only {
-            "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, deleted_at, created_at, updated_at
+            "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, cancelled_at, deleted_at, created_at, updated_at
              FROM tasks WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC"
         } else {
-            "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, deleted_at, created_at, updated_at
+            "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, cancelled_at, deleted_at, created_at, updated_at
              FROM tasks WHERE deleted_at IS NULL ORDER BY created_at DESC"
         };
         let mut stmt = self.connection.prepare(sql)?;
@@ -523,9 +824,10 @@ impl SqliteWorkspace {
                     duration: r.get(9)?,
                     date_start: r.get(10)?,
                     date_end: r.get(11)?,
-                    deleted_at: r.get(12)?,
-                    created_at: r.get(13)?,
-                    updated_at: r.get(14)?,
+                    cancelled_at: r.get(12)?,
+                    deleted_at: r.get(13)?,
+                    created_at: r.get(14)?,
+                    updated_at: r.get(15)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -540,7 +842,7 @@ impl SqliteWorkspace {
         let subtasks = Self::load_task_subtasks(connection, task_id)?;
         connection
             .query_row(
-                "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, deleted_at, created_at, updated_at
+                "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, cancelled_at, deleted_at, created_at, updated_at
                  FROM tasks WHERE id = ?1",
                 [task_id],
                 |r| {
@@ -558,9 +860,10 @@ impl SqliteWorkspace {
                         date_start: r.get(10)?,
                         date_end: r.get(11)?,
                         subtasks: subtasks.clone(),
-                        deleted_at: r.get(12)?,
-                        created_at: r.get(13)?,
-                        updated_at: r.get(14)?,
+                        cancelled_at: r.get(12)?,
+                        deleted_at: r.get(13)?,
+                        created_at: r.get(14)?,
+                        updated_at: r.get(15)?,
                     })
                 },
             )
@@ -577,8 +880,8 @@ impl SqliteWorkspace {
         let norm = normalize_task_input(input)?;
         let id = format!("t-{}", Uuid::new_v4());
         tx.execute(
-            "INSERT INTO tasks (id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, deleted_at, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL, ?13, ?14)",
+            "INSERT INTO tasks (id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, cancelled_at, deleted_at, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL, NULL, ?13, ?14)",
             params![
                 id,
                 norm.title,
@@ -596,7 +899,7 @@ impl SqliteWorkspace {
                 now,
             ],
         )?;
-        Self::sync_subtasks(tx, &id, norm.subtasks, None, false, now)?;
+        Self::sync_subtasks(tx, &id, norm.subtasks, None, false, None, now)?;
         if let Some(draft_id) = from_draft_id {
             if tx.execute("DELETE FROM drafts WHERE id = ?1", [draft_id])? == 0 {
                 return Err(AppError::NotFound("找不到待转换的草稿".into()));
@@ -614,11 +917,19 @@ impl SqliteWorkspace {
         let changed_done = input.changed_subtask_done_ids.take();
         let clear_conflicts = input.clear_conflicting_subtask_schedules;
         let norm = normalize_task_input(input)?;
+        let existing = Self::read_task(tx, task_id)?;
+        if existing.deleted_at.is_some() {
+            return Err(AppError::NotFound("找不到可编辑的任务".into()));
+        }
+        if existing.cancelled_at.is_some() {
+            return Err(AppError::Domain("已取消的任务不可编辑，请先重启任务".into()));
+        }
+        let parent_done_transition = (existing.done != norm.done).then_some(norm.done);
         let changed = tx.execute(
             "UPDATE tasks
              SET title = ?2, note = ?3, mode = ?4, tag_id = ?5, priority = ?6, done = ?7,
                  date = ?8, start_min = ?9, duration = ?10, date_start = ?11, date_end = ?12, updated_at = ?13
-             WHERE id = ?1 AND deleted_at IS NULL",
+             WHERE id = ?1 AND deleted_at IS NULL AND cancelled_at IS NULL",
             params![
                 task_id,
                 norm.title,
@@ -644,9 +955,136 @@ impl SqliteWorkspace {
             norm.subtasks,
             changed_done.as_deref(),
             clear_conflicts,
+            parent_done_transition,
             now,
         )?;
         Self::read_task(tx, task_id)
+    }
+
+    pub fn cancel_task(&mut self, task_id: &str) -> AppResult<TaskDto> {
+        let now = now_rfc3339();
+        let tx = self.connection.transaction()?;
+        let task = Self::read_task(&tx, task_id)?;
+        if task.deleted_at.is_some() {
+            return Err(AppError::NotFound("找不到指定任务".into()));
+        }
+        if let Some(reason) = task_cancel_block_reason(&task) {
+            return Err(AppError::Domain(reason.into()));
+        }
+        tx.execute(
+            "UPDATE tasks SET cancelled_at = ?2, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL AND cancelled_at IS NULL",
+            params![task_id, now],
+        )?;
+        let saved = Self::read_task(&tx, task_id)?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
+    pub fn undo_cancel_task(
+        &mut self,
+        task_id: &str,
+        expected_updated_at: Option<&str>,
+    ) -> AppResult<TaskDto> {
+        let now = now_rfc3339();
+        let tx = self.connection.transaction()?;
+        let task = Self::read_task(&tx, task_id)?;
+        if task.deleted_at.is_some() {
+            return Err(AppError::NotFound("找不到指定任务".into()));
+        }
+        if task.cancelled_at.is_none() {
+            return Err(AppError::Domain("该任务未处于已取消状态".into()));
+        }
+        if let Some(expected) = expected_updated_at {
+            if task.updated_at != expected {
+                return Err(AppError::Domain("任务已变更，无法撤销取消".into()));
+            }
+        }
+        tx.execute(
+            "UPDATE tasks SET cancelled_at = NULL, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL AND cancelled_at IS NOT NULL",
+            params![task_id, now],
+        )?;
+        let saved = Self::read_task(&tx, task_id)?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
+    pub fn restart_task(&mut self, task_id: &str) -> AppResult<TaskDto> {
+        let today = shanghai_today_str();
+        let _ = validate_date(&today, "当前日期")?;
+        let now = now_rfc3339();
+        let tx = self.connection.transaction()?;
+        let task = Self::read_task(&tx, task_id)?;
+        if task.deleted_at.is_some() {
+            return Err(AppError::NotFound("找不到指定任务".into()));
+        }
+        if task.cancelled_at.is_none() {
+            return Err(AppError::Domain("该任务未处于已取消状态".into()));
+        }
+        let expired = (task.mode == "timeline" && task.date.as_str() < today.as_str())
+            || (task.mode == "flex" && task.date_end.as_str() < today.as_str());
+        let (next_mode, next_date, next_date_start, next_date_end) = if expired {
+            (
+                "pool".to_string(),
+                task.date.clone(),
+                task.date.clone(),
+                task.date.clone(),
+            )
+        } else {
+            (
+                task.mode.clone(),
+                task.date.clone(),
+                task.date_start.clone(),
+                task.date_end.clone(),
+            )
+        };
+        tx.execute(
+            "UPDATE tasks
+             SET cancelled_at = NULL, done = 0, mode = ?2, date = ?3, date_start = ?4, date_end = ?5, updated_at = ?6
+             WHERE id = ?1 AND deleted_at IS NULL AND cancelled_at IS NOT NULL",
+            params![task_id, next_mode, next_date, next_date_start, next_date_end, now],
+        )?;
+        let saved = Self::read_task(&tx, task_id)?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
+    pub fn undo_restart_task(&mut self, input: UndoRestartTaskInput) -> AppResult<TaskDto> {
+        let mode = ScheduleMode::parse(&input.mode)?;
+        let _ = validate_date(&input.date, "任务日期")?;
+        let _ = validate_date(&input.date_start, "开始日期")?;
+        let _ = validate_date(&input.date_end, "结束日期")?;
+        if chrono::DateTime::parse_from_rfc3339(&input.cancelled_at).is_err() {
+            return Err(AppError::Schema("取消时间格式无效".into()));
+        }
+        let now = now_rfc3339();
+        let tx = self.connection.transaction()?;
+        let task = Self::read_task(&tx, &input.task_id)?;
+        if task.deleted_at.is_some() {
+            return Err(AppError::NotFound("找不到指定任务".into()));
+        }
+        if task.cancelled_at.is_some() || task.updated_at != input.expected_updated_at {
+            return Err(AppError::Domain("任务已变更，无法撤销重启".into()));
+        }
+        if let Some(reason) = task_cancel_block_reason(&task) {
+            return Err(AppError::Domain(reason.into()));
+        }
+        tx.execute(
+            "UPDATE tasks
+             SET cancelled_at = ?2, mode = ?3, date = ?4, date_start = ?5, date_end = ?6, updated_at = ?7
+             WHERE id = ?1 AND deleted_at IS NULL AND cancelled_at IS NULL",
+            params![
+                input.task_id,
+                input.cancelled_at,
+                mode.as_str(),
+                input.date,
+                input.date_start,
+                input.date_end,
+                now
+            ],
+        )?;
+        let saved = Self::read_task(&tx, &input.task_id)?;
+        tx.commit()?;
+        Ok(saved)
     }
 
     pub fn create_task(
@@ -684,6 +1122,9 @@ impl SqliteWorkspace {
                     change.task_id
                 )));
             }
+            if current.cancelled_at.is_some() {
+                return Err(AppError::Domain("已取消的任务不可编辑，请先重启任务".into()));
+            }
             if current.updated_at != change.expected_updated_at {
                 return Err(AppError::Domain(format!(
                     "「{}」已变更，请刷新后重试",
@@ -710,6 +1151,7 @@ impl SqliteWorkspace {
                         id: Some(subtask.id.clone()),
                         text: subtask.text.clone(),
                         done: subtask.done,
+                        auto_completed_by_parent: subtask.auto_completed_by_parent,
                     })
                     .collect(),
                 changed_subtask_done_ids: Some(Vec::new()),
@@ -731,6 +1173,9 @@ impl SqliteWorkspace {
         let task = Self::read_task(&tx, task_id)?;
         if task.deleted_at.is_some() {
             return Err(AppError::NotFound("找不到可编辑的任务".into()));
+        }
+        if task.cancelled_at.is_some() {
+            return Err(AppError::Domain("已取消的任务不可编辑，请先重启任务".into()));
         }
         let sub = task
             .subtasks
@@ -761,6 +1206,9 @@ impl SqliteWorkspace {
         let task = Self::read_task(&tx, task_id)?;
         if task.deleted_at.is_some() {
             return Err(AppError::NotFound("找不到可编辑的任务".into()));
+        }
+        if task.cancelled_at.is_some() {
+            return Err(AppError::Domain("已取消的任务不可编辑，请先重启任务".into()));
         }
         let sub = task
             .subtasks
@@ -836,18 +1284,341 @@ impl SqliteWorkspace {
         Ok(())
     }
 
-    pub fn empty_trash(&mut self) -> AppResult<usize> {
-        Ok(self
-            .connection
-            .execute("DELETE FROM tasks WHERE deleted_at IS NOT NULL", [])?)
+    pub fn empty_trash(&mut self, kind: TrashKind) -> AppResult<usize> {
+        let sql = match kind {
+            TrashKind::Task => "DELETE FROM tasks WHERE deleted_at IS NOT NULL",
+            TrashKind::Note => "DELETE FROM notes WHERE deleted_at IS NOT NULL",
+        };
+        Ok(self.connection.execute(sql, [])?)
     }
 
     pub fn purge_expired_trash(&mut self) -> AppResult<usize> {
         let cutoff = (shanghai_now() - Duration::days(TRASH_RETENTION_DAYS)).to_rfc3339();
-        Ok(self.connection.execute(
+        let tx = self.connection.transaction()?;
+        let changed_tasks = tx.execute(
             "DELETE FROM tasks WHERE deleted_at IS NOT NULL AND julianday(deleted_at) <= julianday(?1)",
-            [cutoff],
-        )?)
+            [&cutoff],
+        )?;
+        let changed_notes = tx.execute(
+            "DELETE FROM notes WHERE deleted_at IS NOT NULL AND julianday(deleted_at) <= julianday(?1)",
+            [&cutoff],
+        )?;
+        tx.commit()?;
+        Ok(changed_tasks + changed_notes)
+    }
+
+    // ---- Note Groups & Notes ----
+
+    fn normalize_note_tag_id(&self, raw_tag_id: &str) -> AppResult<String> {
+        let trimmed = raw_tag_id.trim();
+        if trimmed.is_empty() {
+            return Ok(String::new());
+        }
+        let exists: bool = self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tags WHERE id = ?1)",
+            [trimmed],
+            |r| r.get(0),
+        )?;
+        Ok(if exists {
+            trimmed.to_string()
+        } else {
+            String::new()
+        })
+    }
+
+    fn normalize_note_group_id(&self, raw_group_id: &str) -> AppResult<String> {
+        let trimmed = raw_group_id.trim();
+        if trimmed.is_empty() {
+            return Ok(String::new());
+        }
+        let exists: bool = self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM note_groups WHERE id = ?1)",
+            [trimmed],
+            |r| r.get(0),
+        )?;
+        Ok(if exists {
+            trimmed.to_string()
+        } else {
+            String::new()
+        })
+    }
+
+    pub fn list_note_groups(&self) -> AppResult<Vec<NoteGroupDto>> {
+        let mut stmt = self.connection.prepare(
+            "SELECT id, name, sort_order, created_at, updated_at
+             FROM note_groups
+             ORDER BY sort_order ASC, created_at ASC",
+        )?;
+        let rows = stmt
+            .query_map([], map_note_group_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn get_note_group(&self, group_id: &str) -> AppResult<NoteGroupDto> {
+        self.connection
+            .query_row(
+                "SELECT id, name, sort_order, created_at, updated_at
+                 FROM note_groups WHERE id = ?1",
+                [group_id],
+                map_note_group_row,
+            )
+            .optional()?
+            .ok_or_else(|| AppError::NotFound("找不到指定笔记分组".into()))
+    }
+
+    pub fn create_note_group(&mut self, raw_name: &str) -> AppResult<NoteGroupDto> {
+        let name = validate_note_group_name(raw_name)?;
+        let duplicate: bool = self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM note_groups WHERE LOWER(name) = LOWER(?1))",
+            [&name],
+            |r| r.get(0),
+        )?;
+        if duplicate {
+            return Err(AppError::Domain("已存在同名分组".into()));
+        }
+        let next_order: i64 = self.connection.query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM note_groups",
+            [],
+            |r| r.get(0),
+        )?;
+        let id = format!("ng-{}", Uuid::new_v4());
+        let now = now_rfc3339();
+        self.connection.execute(
+            "INSERT INTO note_groups (id, name, sort_order, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, name, next_order, now, now],
+        )?;
+        self.get_note_group(&id)
+    }
+
+    pub fn update_note_group(&mut self, group_id: &str, raw_name: &str) -> AppResult<NoteGroupDto> {
+        let _existing = self.get_note_group(group_id)?;
+        let name = validate_note_group_name(raw_name)?;
+        let duplicate: bool = self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM note_groups WHERE LOWER(name) = LOWER(?1) AND id != ?2)",
+            params![name, group_id],
+            |r| r.get(0),
+        )?;
+        if duplicate {
+            return Err(AppError::Domain("已存在同名分组".into()));
+        }
+        let now = now_rfc3339();
+        self.connection.execute(
+            "UPDATE note_groups SET name = ?1, updated_at = ?2 WHERE id = ?3",
+            params![name, now, group_id],
+        )?;
+        self.get_note_group(group_id)
+    }
+
+    pub fn delete_note_group(&mut self, group_id: &str) -> AppResult<()> {
+        let tx = self.connection.transaction()?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM note_groups WHERE id = ?1)",
+            [group_id],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Err(AppError::NotFound("找不到指定笔记分组".into()));
+        }
+        tx.execute("UPDATE notes SET group_id = '' WHERE group_id = ?1", [group_id])?;
+        tx.execute("DELETE FROM note_groups WHERE id = ?1", [group_id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn reorder_note_groups(&mut self, group_ids: &[String]) -> AppResult<Vec<NoteGroupDto>> {
+        let tx = self.connection.transaction()?;
+        let mut stmt = tx.prepare(
+            "SELECT id FROM note_groups ORDER BY sort_order ASC, created_at ASC",
+        )?;
+        let existing_ids = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+
+        let mut ordered = Vec::with_capacity(existing_ids.len());
+        for id in group_ids {
+            if existing_ids.contains(id) && !ordered.contains(id) {
+                ordered.push(id.clone());
+            }
+        }
+        for id in existing_ids {
+            if !ordered.contains(&id) {
+                ordered.push(id);
+            }
+        }
+
+        let now = now_rfc3339();
+        for (idx, id) in ordered.iter().enumerate() {
+            tx.execute(
+                "UPDATE note_groups SET sort_order = ?1, updated_at = ?2 WHERE id = ?3",
+                params![idx as i64, now, id],
+            )?;
+        }
+        tx.commit()?;
+        self.list_note_groups()
+    }
+
+    pub fn list_notes(&self, deleted_only: bool) -> AppResult<Vec<NoteDto>> {
+        let sql = if deleted_only {
+            "SELECT id, title, content, tag_id, group_id, pinned, linked_date, deleted_at, created_at, updated_at
+             FROM notes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC"
+        } else {
+            "SELECT id, title, content, tag_id, group_id, pinned, linked_date, deleted_at, created_at, updated_at
+             FROM notes WHERE deleted_at IS NULL ORDER BY pinned DESC, updated_at DESC, created_at DESC"
+        };
+        let mut stmt = self.connection.prepare(sql)?;
+        let rows = stmt
+            .query_map([], map_note_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn get_note(&self, note_id: &str) -> AppResult<NoteDto> {
+        self.connection
+            .query_row(
+                "SELECT id, title, content, tag_id, group_id, pinned, linked_date, deleted_at, created_at, updated_at
+                 FROM notes WHERE id = ?1",
+                [note_id],
+                map_note_row,
+            )
+            .optional()?
+            .ok_or_else(|| AppError::NotFound("找不到指定便签".into()))
+    }
+
+    pub fn create_note(&mut self, input: NoteInput) -> AppResult<NoteDto> {
+        let id = format!("n-{}", Uuid::new_v4());
+        let title = input.title.trim().to_string();
+        let tag_id = self.normalize_note_tag_id(&input.tag_id)?;
+        let group_id = self.normalize_note_group_id(&input.group_id)?;
+        let linked_date = validate_note_linked_date(&input.linked_date)?;
+        let now = now_rfc3339();
+        self.connection.execute(
+            "INSERT INTO notes (id, title, content, tag_id, group_id, pinned, linked_date, deleted_at, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9)",
+            params![
+                id,
+                title,
+                input.content,
+                tag_id,
+                group_id,
+                i64::from(input.pinned),
+                linked_date,
+                now,
+                now
+            ],
+        )?;
+        self.get_note(&id)
+    }
+
+    pub fn update_note(&mut self, note_id: &str, input: NoteInput) -> AppResult<NoteDto> {
+        let existing = self.get_note(note_id)?;
+        if existing.deleted_at.is_some() {
+            return Err(AppError::Domain("回收站中的便签无法直接编辑，请先恢复".into()));
+        }
+        let title = input.title.trim().to_string();
+        let tag_id = self.normalize_note_tag_id(&input.tag_id)?;
+        let group_id = self.normalize_note_group_id(&input.group_id)?;
+        let linked_date = validate_note_linked_date(&input.linked_date)?;
+        let now = now_rfc3339();
+        self.connection.execute(
+            "UPDATE notes
+             SET title = ?1, content = ?2, tag_id = ?3, group_id = ?4, pinned = ?5, linked_date = ?6, updated_at = ?7
+             WHERE id = ?8 AND deleted_at IS NULL",
+            params![
+                title,
+                input.content,
+                tag_id,
+                group_id,
+                i64::from(input.pinned),
+                linked_date,
+                now,
+                note_id
+            ],
+        )?;
+        self.get_note(note_id)
+    }
+
+    pub fn append_note(&mut self, note_id: &str, content: &str) -> AppResult<NoteDto> {
+        if content.trim().is_empty() {
+            return Err(AppError::Domain("请输入要追加的内容".into()));
+        }
+        let changed = self.connection.execute(
+            "UPDATE notes SET content = CASE WHEN content = '' THEN ?1
+             ELSE content || char(10, 10) || ?1 END, updated_at = ?2
+             WHERE id = ?3 AND deleted_at IS NULL",
+            params![content, now_rfc3339(), note_id],
+        )?;
+        if changed == 0 {
+            return Err(AppError::NotFound("找不到可追加的便签".into()));
+        }
+        self.get_note(note_id)
+    }
+
+    pub fn move_note_to_group(&mut self, note_id: &str, raw_group_id: &str) -> AppResult<NoteDto> {
+        let existing = self.get_note(note_id)?;
+        if existing.deleted_at.is_some() {
+            return Err(AppError::Domain("回收站中的便签无法移动分组，请先恢复".into()));
+        }
+        let trimmed = raw_group_id.trim();
+        let group_id = if trimmed.is_empty() {
+            String::new()
+        } else {
+            let exists: bool = self.connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM note_groups WHERE id = ?1)",
+                [trimmed],
+                |r| r.get(0),
+            )?;
+            if !exists {
+                return Err(AppError::NotFound("找不到指定笔记分组".into()));
+            }
+            trimmed.to_string()
+        };
+        if existing.group_id == group_id {
+            return Ok(existing);
+        }
+        let now = now_rfc3339();
+        self.connection.execute(
+            "UPDATE notes SET group_id = ?1, updated_at = ?2 WHERE id = ?3 AND deleted_at IS NULL",
+            params![group_id, now, note_id],
+        )?;
+        self.get_note(note_id)
+    }
+
+    pub fn soft_delete_note(&mut self, note_id: &str) -> AppResult<NoteDto> {
+        let now = now_rfc3339();
+        let changed = self.connection.execute(
+            "UPDATE notes SET deleted_at = ?1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+            params![now, note_id],
+        )?;
+        if changed == 0 {
+            return Err(AppError::NotFound("找不到指定便签".into()));
+        }
+        self.get_note(note_id)
+    }
+
+    pub fn restore_note(&mut self, note_id: &str) -> AppResult<NoteDto> {
+        let now = now_rfc3339();
+        let changed = self.connection.execute(
+            "UPDATE notes SET deleted_at = NULL, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NOT NULL",
+            params![now, note_id],
+        )?;
+        if changed == 0 {
+            return Err(AppError::NotFound("回收站中找不到该便签".into()));
+        }
+        self.get_note(note_id)
+    }
+
+    pub fn purge_note(&mut self, note_id: &str) -> AppResult<()> {
+        let changed = self.connection.execute(
+            "DELETE FROM notes WHERE id = ?1 AND deleted_at IS NOT NULL",
+            [note_id],
+        )?;
+        if changed == 0 {
+            return Err(AppError::NotFound("回收站中找不到该便签".into()));
+        }
+        Ok(())
     }
 
     // ---- Drafts ----
@@ -1245,8 +2016,29 @@ impl SqliteWorkspace {
                 override_duration: None,
             }
         };
+        let prev_done = record.occurrence.done;
         if let Some(done) = input.done {
             record.occurrence.done = done;
+            if done != prev_done {
+                if done {
+                    let now = now_rfc3339();
+                    for sub in &mut record.occurrence.subtasks {
+                        if !sub.done {
+                            sub.done = true;
+                            sub.completed_at = Some(now.clone());
+                            sub.auto_completed_by_parent = true;
+                        }
+                    }
+                } else {
+                    for sub in &mut record.occurrence.subtasks {
+                        if sub.auto_completed_by_parent {
+                            sub.done = false;
+                            sub.completed_at = None;
+                            sub.auto_completed_by_parent = false;
+                        }
+                    }
+                }
+            }
         }
         if let Some(skipped) = input.skipped {
             record.occurrence.skipped = skipped;
@@ -1333,6 +2125,7 @@ impl SqliteWorkspace {
         }
         sub.done = done;
         sub.completed_at = done.then(now_rfc3339);
+        sub.auto_completed_by_parent = false;
 
         let has_overrides =
             record.override_start_min.is_some() || record.override_duration.is_some();
@@ -1621,6 +2414,7 @@ impl SqliteWorkspace {
                     id: None,
                     text: sub.text.clone(),
                     done: sub.done,
+                    auto_completed_by_parent: false,
                 })
                 .collect(),
             changed_subtask_done_ids: None,
@@ -1703,6 +2497,7 @@ impl SqliteWorkspace {
     pub fn pomodoro_target_done(&self, id: &str, subtask_id: Option<&str>) -> bool {
         if let Ok(task) = self.get_task(id) {
             return task.deleted_at.is_some()
+                || task.cancelled_at.is_some()
                 || match subtask_id {
                     Some(sub) => task
                         .subtasks

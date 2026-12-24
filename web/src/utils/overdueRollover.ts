@@ -1,6 +1,6 @@
 import type { RecurringOccurrence, Task } from "../types/timeviewer";
 
-export type OverdueAction = "carry" | "pool" | "done";
+export type OverdueAction = "carry" | "pool" | "done" | "cancel";
 export type TaskScheduleState = Pick<Task, "mode" | "done" | "date" | "startMin" | "dateStart" | "dateEnd">;
 export type TaskScheduleChange = { taskId: string; expectedUpdatedAt: string; schedule: TaskScheduleState };
 type TimeBlock = Pick<Task, "startMin" | "duration">;
@@ -14,14 +14,14 @@ export function isMultiDay(task: Task): boolean {
 }
 
 export function overdueTasksOn(tasks: Task[], today: string): Task[] {
-  return tasks.filter((task) => !task.deletedAt && !task.done && task.mode !== "pool" && overdueDate(task) < today)
+  return tasks.filter((task) => !task.deletedAt && !task.cancelledAt && !task.done && task.mode !== "pool" && overdueDate(task) < today)
     .sort((a, b) => overdueDate(b).localeCompare(overdueDate(a)) || a.startMin - b.startMin || a.id.localeCompare(b.id));
 }
 
 export function todayOccupancy(tasks: Task[], occurrences: RecurringOccurrence[], today: string): TimeBlock[] {
   return [
     ...tasks.flatMap((task) => {
-      if (task.deletedAt) return [];
+      if (task.deletedAt || task.cancelledAt) return [];
       if (task.mode === "timeline") return task.date === today ? [task] : [];
       return task.mode === "flex" ? task.subtasks.flatMap((s) => s.schedule?.date === today ? [s.schedule] : []) : [];
     }),

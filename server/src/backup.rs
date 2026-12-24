@@ -1,4 +1,4 @@
-//! Portable workspace backup & restore validation (compatible with both Time Viewer and Dayweave v1 backups).
+//! Portable workspace backup & restore validation (compatible with both Time Viewer and Dayweave v1 backups, including v0.2.16..v0.2.19 schemas).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -19,19 +19,25 @@ pub const BACKUP_VERSION: u32 = 1;
 pub const MAX_BACKUP_BYTES: usize = 64 * 1024 * 1024;
 
 // Parent tables come before children for inserts; reverse order for deletes.
+// Column order matches Dayweave v1 backup format for seamless bidirectional compatibility.
 pub const BACKUP_TABLES: &[(&str, &str)] = &[
-    ("tags", "id,name,color,sort_order,created_at"),
+    ("tags", "id,name,color,sort_order,created_at,parent_id"),
     (
         "tasks",
-        "id,title,note,mode,tag_id,priority,done,date,start_min,duration,date_start,date_end,deleted_at,created_at,updated_at",
+        "id,title,note,mode,tag_id,priority,done,date,start_min,duration,date_start,date_end,deleted_at,created_at,updated_at,cancelled_at",
     ),
     (
         "task_subtasks",
-        "id,task_id,text,done,sort_order,completed_at,scheduled_date,scheduled_start_min,scheduled_duration",
+        "id,task_id,text,done,sort_order,completed_at,scheduled_date,scheduled_start_min,scheduled_duration,auto_completed_by_parent",
     ),
     (
         "drafts",
         "id,title,note,mode,tag_id,priority,duration,start_min,date_start,date_end,updated_at",
+    ),
+    ("note_groups", "id,name,sort_order,created_at,updated_at"),
+    (
+        "notes",
+        "id,title,content,tag_id,pinned,linked_date,deleted_at,created_at,updated_at,group_id",
     ),
     (
         "recurring_rules",
@@ -54,7 +60,8 @@ const VALIDATION_SCHEMA_SQL: &str = r#"
         name TEXT NOT NULL UNIQUE,
         color TEXT NOT NULL,
         sort_order INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        parent_id TEXT NOT NULL DEFAULT ''
     );
     CREATE TABLE tasks (
         id TEXT PRIMARY KEY,
@@ -71,7 +78,8 @@ const VALIDATION_SCHEMA_SQL: &str = r#"
         date_end TEXT NOT NULL,
         deleted_at TEXT NULL,
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        cancelled_at TEXT NULL
     );
     CREATE TABLE task_subtasks (
         id TEXT PRIMARY KEY,
@@ -87,7 +95,9 @@ const VALIDATION_SCHEMA_SQL: &str = r#"
             (scheduled_date IS NOT NULL AND scheduled_start_min IS NOT NULL AND scheduled_duration IS NOT NULL
              AND scheduled_start_min BETWEEN 0 AND 1425 AND scheduled_start_min % 5 = 0
              AND scheduled_duration BETWEEN 15 AND 1440 - scheduled_start_min AND scheduled_duration % 5 = 0)
-        )
+        ),
+        auto_completed_by_parent INTEGER NOT NULL DEFAULT 0
+            CHECK (auto_completed_by_parent IN (0, 1) AND (auto_completed_by_parent = 0 OR done != 0))
     );
     CREATE TABLE drafts (
         id TEXT PRIMARY KEY,
@@ -100,6 +110,25 @@ const VALIDATION_SCHEMA_SQL: &str = r#"
         start_min INTEGER NOT NULL DEFAULT 1020,
         date_start TEXT NOT NULL,
         date_end TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE note_groups (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE notes (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '',
+        content TEXT NOT NULL DEFAULT '',
+        tag_id TEXT NOT NULL DEFAULT '',
+        group_id TEXT NOT NULL DEFAULT '',
+        pinned INTEGER NOT NULL DEFAULT 0,
+        linked_date TEXT NOT NULL DEFAULT '',
+        deleted_at TEXT NULL,
+        created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     );
     CREATE TABLE recurring_rules (
@@ -202,9 +231,16 @@ fn validate_field(column: &str, value: &BackupCell) -> AppResult<()> {
         ) => {
             validate_date(s, "备份中的日期")?;
         }
+        ("linked_date", BackupCell::Text(s)) if !s.is_empty() => {
+            validate_date(s, "备份中的便签日期")?;
+        }
         ("started_at" | "ended_at", BackupCell::Text(s)) => {
             chrono::DateTime::parse_from_rfc3339(s)
                 .map_err(|_| invalid("备份含有无效的专注时间"))?;
+        }
+        ("cancelled_at", BackupCell::Text(s)) => {
+            chrono::DateTime::parse_from_rfc3339(s)
+                .map_err(|_| invalid("备份含有无效的取消时间"))?;
         }
         ("mode", BackupCell::Text(s)) => {
             ScheduleMode::parse(s)?;
@@ -245,7 +281,10 @@ fn validate_field(column: &str, value: &BackupCell) -> AppResult<()> {
                 return Err(invalid("备份含有无效的重复子任务清单"));
             }
         }
-        ("done" | "active" | "archived", BackupCell::Integer(n)) if !(0..=1).contains(n) => {
+        (
+            "done" | "active" | "archived" | "pinned" | "auto_completed_by_parent",
+            BackupCell::Integer(n),
+        ) if !(0..=1).contains(n) => {
             return Err(invalid("备份含有无效的任务状态"));
         }
         _ => {}
@@ -253,15 +292,35 @@ fn validate_field(column: &str, value: &BackupCell) -> AppResult<()> {
     Ok(())
 }
 
-pub fn normalize_backup_row<'a>(
+pub fn normalize_backup_row(
     table: &str,
     expected_len: usize,
-    raw_row: &'a [BackupCell],
+    raw_row: &[BackupCell],
 ) -> AppResult<Vec<BackupCell>> {
     if table == "recurring_rules" && raw_row.len() == expected_len - 2 {
         let mut normalized = raw_row.to_vec();
         normalized.push(BackupCell::Integer(1));
         normalized.push(BackupCell::Text("[]".into()));
+        return Ok(normalized);
+    }
+    if table == "tasks" && raw_row.len() == expected_len - 1 {
+        let mut normalized = raw_row.to_vec();
+        normalized.push(BackupCell::Null);
+        return Ok(normalized);
+    }
+    if table == "task_subtasks" && raw_row.len() == expected_len - 1 {
+        let mut normalized = raw_row.to_vec();
+        normalized.push(BackupCell::Integer(0));
+        return Ok(normalized);
+    }
+    if table == "tags" && raw_row.len() == expected_len - 1 {
+        let mut normalized = raw_row.to_vec();
+        normalized.push(BackupCell::Text(String::new()));
+        return Ok(normalized);
+    }
+    if table == "notes" && raw_row.len() == expected_len - 1 {
+        let mut normalized = raw_row.to_vec();
+        normalized.push(BackupCell::Text(String::new()));
         return Ok(normalized);
     }
     if raw_row.len() != expected_len {
@@ -278,7 +337,7 @@ pub fn insert_rows_sqlite(
     for &(table, columns) in BACKUP_TABLES {
         let rows = match backup.data.get(table) {
             Some(rows) => rows,
-            None if table == "pomodoro_sessions" => continue,
+            None if matches!(table, "pomodoro_sessions" | "notes" | "note_groups") => continue,
             None => return Err(invalid("备份缺少必需的数据表")),
         };
         let names: Vec<_> = columns.split(',').collect();
@@ -404,23 +463,57 @@ pub fn validate_and_preview_backup(
     conn.execute_batch(VALIDATION_SCHEMA_SQL)?;
     let tx = conn.transaction()?;
     insert_rows_sqlite(&tx, backup, true)?;
+    let invalid_hierarchy: bool = tx.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM tags c
+            WHERE c.parent_id != '' AND (
+                c.parent_id = c.id
+                OR NOT EXISTS(
+                    SELECT 1 FROM tags p
+                    WHERE p.id = c.parent_id AND p.parent_id = '' AND p.color = c.color
+                )
+            )
+        )",
+        [],
+        |r| r.get(0),
+    )?;
+    if invalid_hierarchy {
+        return Err(invalid("备份中的二级标签层级或颜色关联无效"));
+    }
     let tasks: i64 = tx.query_row(
         "SELECT count(*) FROM tasks WHERE deleted_at IS NULL",
         [],
         |r| r.get(0),
     )?;
-    let trash: i64 = tx.query_row(
+    let trash_tasks: i64 = tx.query_row(
         "SELECT count(*) FROM tasks WHERE deleted_at IS NOT NULL",
         [],
         |r| r.get(0),
     )?;
+    let trash_notes: i64 = tx.query_row(
+        "SELECT count(*) FROM notes WHERE deleted_at IS NOT NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    let notes: i64 = tx.query_row(
+        "SELECT count(*) FROM notes WHERE deleted_at IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    let note_groups: usize = tx.query_row(
+        "SELECT count(*) FROM note_groups",
+        [],
+        |r| r.get::<_, i64>(0),
+    )? as usize;
     Ok(BackupPreviewDto {
         token: Uuid::new_v4(),
         file_name,
         exported_at: backup.exported_at.clone(),
         tasks,
-        trash,
+        trash: trash_tasks + trash_notes,
         drafts: backup.data.get("drafts").map_or(0, Vec::len),
         recurring_rules: backup.data.get("recurring_rules").map_or(0, Vec::len),
+        notes,
+        note_groups,
     })
 }

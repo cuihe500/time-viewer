@@ -38,36 +38,56 @@
 }
 
 .holiday-calendar-settings .settings-text-button {
+  height: 28px;
+  padding: 0 8px;
   border: none;
+  border-radius: var(--w-radius-md);
   background: transparent;
   color: var(--w-accent-ink);
   font-size: 12px;
   font-weight: 500;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
+  transition: background-color var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease), transform var(--w-dur-fast) var(--w-ease);
 }
-.holiday-calendar-settings .settings-text-button:hover {
+.holiday-calendar-settings .settings-text-button:hover:not(:disabled) {
   background: var(--w-accent-soft);
+}
+.holiday-calendar-settings .settings-text-button:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .holiday-calendar-settings .quiet-button {
   height: 32px;
   padding: 0 12px;
   border-radius: var(--w-radius-md);
-  border: 1px solid var(--w-border-strong);
+  border: var(--w-card-border-w) solid var(--w-border-strong);
   background: var(--w-btn-ghost-bg);
   color: var(--w-text);
+  box-shadow: var(--w-btn-ghost-shadow);
   font-size: 12px;
   font-weight: 500;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color var(--w-dur-fast) var(--w-ease), background var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease);
+  transition: border-color var(--w-dur-fast) var(--w-ease), background-color var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease), transform var(--w-dur-fast) var(--w-ease);
 }
 .holiday-calendar-settings .quiet-button:hover:not(:disabled) {
   border-color: var(--w-accent-border);
   background: var(--w-btn-ghost-hover);
   color: var(--w-accent-ink);
+}
+.holiday-calendar-settings .quiet-button:active:not(:disabled) {
+  transform: translateY(1px);
 }
 .holiday-calendar-settings .quiet-button:disabled {
   opacity: 0.5;

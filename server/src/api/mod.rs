@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod backup;
 pub mod holidays;
+pub mod notes;
 pub mod pomodoro;
 pub mod recurring;
 pub mod workspace;
@@ -79,10 +80,17 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/v1/tasks", post(workspace::create_task))
         .route("/api/v1/tasks/schedules", post(workspace::update_task_schedules))
+        .route("/api/v1/tasks/undo-restart", post(workspace::undo_restart_task))
         .route(
             "/api/v1/tasks/{id}",
             put(workspace::update_task).delete(workspace::soft_delete_task),
         )
+        .route("/api/v1/tasks/{id}/cancel", post(workspace::cancel_task))
+        .route(
+            "/api/v1/tasks/{id}/undo-cancel",
+            post(workspace::undo_cancel_task),
+        )
+        .route("/api/v1/tasks/{id}/restart", post(workspace::restart_task))
         .route(
             "/api/v1/tasks/{task_id}/subtasks/{subtask_id}/done",
             patch(workspace::set_subtask_done),
@@ -92,10 +100,35 @@ pub fn router() -> Router<AppState> {
             put(workspace::set_subtask_schedule),
         )
         .route("/api/v1/trash", delete(workspace::empty_trash))
+        .route(
+            "/api/v1/trash/notes/{id}",
+            delete(notes::purge_note),
+        )
+        .route(
+            "/api/v1/trash/notes/{id}/restore",
+            post(notes::restore_note),
+        )
         .route("/api/v1/trash/{id}", delete(workspace::purge_task))
         .route("/api/v1/trash/{id}/restore", post(workspace::restore_task))
         .route("/api/v1/drafts", put(workspace::upsert_draft))
         .route("/api/v1/drafts/{id}", delete(workspace::delete_draft))
+        // Note Groups & Notes
+        .route("/api/v1/note-groups", post(notes::create_note_group))
+        .route(
+            "/api/v1/note-groups/reorder",
+            put(notes::reorder_note_groups),
+        )
+        .route(
+            "/api/v1/note-groups/{id}",
+            put(notes::update_note_group).delete(notes::delete_note_group),
+        )
+        .route("/api/v1/notes", post(notes::create_note))
+        .route(
+            "/api/v1/notes/{id}",
+            put(notes::update_note).delete(notes::soft_delete_note),
+        )
+        .route("/api/v1/notes/{id}/append", post(notes::append_note))
+        .route("/api/v1/notes/{id}/group", patch(notes::move_note_to_group))
         // Recurring Rules & Occurrences
         .route("/api/v1/recurring/rules", post(recurring::create_rule))
         .route("/api/v1/recurring/rules/{id}", put(recurring::update_rule))

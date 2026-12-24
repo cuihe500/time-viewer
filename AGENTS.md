@@ -11,8 +11,8 @@
 | 层级 | 技术基线 | 关键约束 |
 |---|---|---|
 | **后端（`server/`）** | Rust（Edition 2021，MSRV `1.88`）+ `axum 0.8` + `tokio` + `sqlx 0.8`（PostgreSQL）+ `rusqlite 0.32`（bundled SQLite）+ `argon2 0.5` + `rust-embed 8` | 零桌面平台绑定；严格 `cargo test` 零警告 |
-| **前端（`web/`）** | React 18 + Vite 5 + TypeScript（`strict: true`）+ 原生 OKLCH CSS Token 主题体系（`skylight` / `coral` / `terrazzo` × 明暗双色） | 零 `@tauri-apps/*` 或 Electron 依赖；所有单测通过 `node --experimental-strip-types --test` |
-| **数据与迁移** | 双存储统一门面（`server/src/storage/mod.rs`）：PostgreSQL 14 张 `tv_*` 多租户表（`server/migrations/pg/0001_init.sql`）或 Per-User SQLite（`auth.sqlite3` + `users/<user_id>.sqlite3`） | 两种引擎必须保持事务与接口契约完全等价 |
+| **前端（`web/`）** | React 18 + Vite 5 + TypeScript（`strict: true`）+ Tiptap 3 + Mermaid 13 + 原生 OKLCH CSS Token 主题体系（`skylight` / `coral` / `terrazzo` × 明暗双色） | 零 `@tauri-apps/*` 或 Electron 依赖；所有单测通过 `node --experimental-strip-types --test` |
+| **数据与迁移** | 双存储统一门面（`server/src/storage/mod.rs`）：PostgreSQL 16 张 `tv_*` 多租户表（`server/migrations/pg/0001_init.sql` + `0002_upstream_parity.sql`）或 Per-User SQLite（`auth.sqlite3` + `users/<user_id>.sqlite3`） | 两种引擎必须保持事务与接口契约完全等价 |
 | **容器交付（`deploy/`）** | 多阶段构建：`node:22-bookworm-slim` → `rust:1.88-bookworm`（`--locked`）→ `debian:bookworm-slim`（非特权 `UID 10001`，内嵌 `web/dist`） | 监听 `0.0.0.0:8080`，健康检查 `GET /api/v1/health`，支持 `read_only: true`（PostgreSQL 模式） |
 
 ---
@@ -73,7 +73,7 @@ time-viewer/
    - 默认 `ALLOW_OPEN_REGISTER=false`，除首位管理员外，必须凭管理员签发、未撤销、未过期的一次性邀请码（`TV-XXXX-XXXX-XXXX`，核销使用行锁防并发复用）注册。
    - 认证基于服务端随机 32 字节不透明令牌：浏览器 Cookie 名为 `tv_session`（`HttpOnly; SameSite=Lax`，`COOKIE_SECURE` 在 `APP_ENV=production` 下默认 `true`），数据库仅保存令牌的 SHA-256 哈希。
    - 所有业务 API 强制通过 Axum `AuthUser` 提取器解析 `user_id`；管理 API 强制通过 `AdminUser` 校验 `role == "admin"`。**严禁信任前端传入任何 `user_id`**。
-   - **PostgreSQL 模式**：全部 8 张用户业务表必须维持 `(user_id, id)`（或 `(user_id, key)`）复合主键与复合外键约束，所有业务 SQL 必须绑定当前鉴权 `user_id`。
+   - **PostgreSQL 模式**：全部 10 张用户业务表必须维持 `(user_id, id)`（或 `(user_id, key)`）复合主键与复合外键约束，所有业务 SQL 必须绑定当前鉴权 `user_id`。
    - **SQLite 模式**：认证与公共节假日存 `<DATA_DIR>/auth.sqlite3`，每位用户工作区物理独立存 `<DATA_DIR>/users/<user_id>.sqlite3`（WAL + `foreign_keys = ON`）。
    - **内存态隔离**：`UserPomodoroRegistry` 与 `PendingBackupStore` 均按 `user_id` 强绑定；站点级共享数据仅限法定节假日缓存。
 2. **前端与跨平台 UI 约束**：
@@ -122,7 +122,7 @@ time-viewer/
 每次提交前必须保证以下门禁全部通过（或直接运行 `make check`）：
 
 ```bash
-cd web && npm test          # Node 原生测试运行器（61 项前端领域与 UI 逻辑测试）
+cd web && npm test          # Node 原生测试运行器（106 项前端领域与 UI 逻辑测试）
 cd web && npm run build     # tsc --noEmit && vite build（make build-web 自动保留 web/dist/.gitkeep）
 cd server && cargo test     # Rust 单元与 SQLite 全量多租户集成测试（0 warning）
 ```

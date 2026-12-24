@@ -11,9 +11,12 @@ import "./styles/shell.css";
 import "./styles/workbench.css";
 import "./styles/overlays.css";
 import "./styles/modules.css";
+import "./styles/notes.css";
 import "./styles/insights.css";
 import "./styles/focus-history.css";
 import "./styles/pomodoro.css";
+import "./styles/capture-notes.css";
+import "./styles/trash.css";
 import "./styles/web.css";
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {

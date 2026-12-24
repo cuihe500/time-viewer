@@ -1,8 +1,10 @@
 import { type CSSProperties, type MutableRefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { resolveTaskColor, resolveTaskDotCss, TAG_COLOR_CSS, UNTAGGED_COLOR_CSS } from "../types/timeviewer";
+import { resolveTaskColor, resolveTaskDotCss, TAG_COLOR_CSS } from "../types/timeviewer";
 import type { CalendarView, RecurringOccurrence, Subtask, Tag, Task } from "../types/timeviewer";
+import { buildHierarchicalTagSelectOptions, getTagFullPath, matchesTagFilter } from "../utils/tags";
 import {
   buildMonthGrid,
+  buildWeekDates,
   buildWeekRowForDate,
   calcDayProgressLabel,
   fmtDuration,
@@ -17,6 +19,7 @@ import {
 } from "../utils/dateUtils";
 import { filterPoolTasks, SHORT_TASK_MAX_MINUTES } from "../utils/poolFilter";
 import type { PoolFilter } from "../utils/poolFilter";
+import { formatTaskNotePreview } from "../utils/markdownNote";
 import { buildMiniCalDotMap } from "../utils/miniCalDots";
 import { formatUpcomingSchedule, formatUpcomingWhen, selectUpcomingTasks } from "../utils/floatingUpcoming";
 import type { WorkbenchLeftPanelSnapshot } from "../utils/workspaceViewState";
@@ -256,7 +259,7 @@ export function WorkbenchLeftPanel({
 }: WorkbenchLeftPanelProps) {
   const [miniExpanded, setMiniExpanded] = useState(() => initialSnapshot?.miniExpanded ?? false);
   const [flexCollapsed, setFlexCollapsed] = useState(() => initialSnapshot?.flexCollapsed ?? false);
-  const [bottomTab, setBottomTab] = useState<"pool" | "upcoming">(() => initialSnapshot?.bottomTab ?? "pool");
+  const [bottomTab, setBottomTab] = useState<"pool" | "allday" | "upcoming">(() => initialSnapshot?.bottomTab ?? "pool");
   const [poolFilter, setPoolFilter] = useState<PoolFilter>(() => initialSnapshot?.poolFilter ?? "all");
   const [poolTagFilter, setPoolTagFilter] = useState<string>(() => initialSnapshot?.poolTagFilter ?? "all");
   const [durPopoverId, setDurPopoverId] = useState<string | null>(null);
@@ -345,6 +348,15 @@ export function WorkbenchLeftPanel({
   }, [restoreSnapshot]);
 
   const isMonth = calendarView === "month";
+  const isWeek = calendarView === "week";
+  const activeWeekDates = useMemo(
+    () => (isWeek ? buildWeekDates(selectedDate) : null),
+    [isWeek, selectedDate],
+  );
+  const activeWeekSet = useMemo(
+    () => (activeWeekDates ? new Set(activeWeekDates) : null),
+    [activeWeekDates],
+  );
 
   useLayoutEffect(() => {
     if (isMonth && wovenListRef.current) {
@@ -353,14 +365,10 @@ export function WorkbenchLeftPanel({
   }, [isMonth, restoreSnapshot?.token]);
 
   useLayoutEffect(() => {
-    if (!isMonth && !flexCollapsed && flexListRef.current) {
-      flexListRef.current.scrollTop = scrollPositionsRef.current.flexScrollTop;
-    }
-  }, [isMonth, flexCollapsed, restoreSnapshot?.token]);
-
-  useLayoutEffect(() => {
     if (bottomTab === "pool" && poolListRef.current) {
       poolListRef.current.scrollTop = scrollPositionsRef.current.poolScrollTop;
+    } else if (bottomTab === "allday" && flexListRef.current) {
+      flexListRef.current.scrollTop = scrollPositionsRef.current.flexScrollTop;
     } else if (bottomTab === "upcoming" && upcomingListRef.current) {
       upcomingListRef.current.scrollTop = scrollPositionsRef.current.upcomingScrollTop;
     }
@@ -371,15 +379,13 @@ export function WorkbenchLeftPanel({
   const getTaskDotHex = (tagId: string) => resolveTaskDotCss(getTag(tagId));
 
   const tagFilterOptions = useMemo(
-    () => [
-      { value: "all", label: "全部标签" },
-      ...tags.map((tg) => ({
-        value: tg.id,
-        label: tg.name,
-        dotColor: TAG_COLOR_CSS[tg.color] ?? TAG_COLOR_CSS.blue,
-      })),
-      { value: "", label: "无标签", dotColor: UNTAGGED_COLOR_CSS },
-    ],
+    () =>
+      buildHierarchicalTagSelectOptions(tags, {
+        includeAll: true,
+        allLabel: "全部标签",
+        includeUntagged: true,
+        untaggedLabel: "无标签",
+      }),
     [tags],
   );
 
@@ -411,16 +417,72 @@ export function WorkbenchLeftPanel({
     return [...dayTasks, ...dayOccs].sort((a, b) => a.startMin - b.startMin);
   }, [tasks, occurrences, selectedDate]);
 
-  // Pinned Flex / Multi-Day items for selectedDate
+  // Pinned Flex / Multi-Day items for selectedDate (used in Month view's selected-day list)
   const flexTasks = useMemo(
     () => tasks.filter((t) => t.mode === "flex" && isDateInRange(selectedDate, t.dateStart, t.dateEnd)),
     [tasks, selectedDate],
   );
   const flexOccurrences = useMemo(
-    () => occurrences.filter((o) => o.mode === "flex" && o.occurrenceDate === selectedDate),
+    () => occurrences.filter((o) => o.mode === "flex" && !o.skipped && o.occurrenceDate === selectedDate),
     [occurrences, selectedDate],
   );
   const totalFlexCount = flexTasks.length + flexOccurrences.length;
+
+  // All-Day / Multi-Day tab items following current calendar canvas window:
+  // Week view -> whole active week (Mon..Sun); Day / Month view -> selectedDate.
+  const allDayTabTasks = useMemo(() => {
+    const raw =
+      isWeek && activeWeekDates
+        ? tasks.filter(
+            (t) =>
+              t.mode === "flex" &&
+              !t.deletedAt &&
+              (t.dateEnd || t.dateStart) >= activeWeekDates[0] &&
+              t.dateStart <= activeWeekDates[6],
+          )
+        : flexTasks;
+    const prioRank = (p: Task["priority"]) => (p === "P1" ? 0 : p === "P2" ? 1 : 2);
+    return [...raw].sort((a, b) => {
+      const aMulti = (a.dateEnd || a.dateStart) > a.dateStart ? 1 : 0;
+      const bMulti = (b.dateEnd || b.dateStart) > b.dateStart ? 1 : 0;
+      return (
+        Number(a.done) - Number(b.done) ||
+        bMulti - aMulti ||
+        a.dateStart.localeCompare(b.dateStart) ||
+        prioRank(a.priority) - prioRank(b.priority) ||
+        a.title.localeCompare(b.title)
+      );
+    });
+  }, [isWeek, activeWeekDates, tasks, flexTasks]);
+
+  const allDayTabOccs = useMemo(() => {
+    const raw =
+      isWeek && activeWeekDates
+        ? occurrences.filter(
+            (o) =>
+              o.mode === "flex" &&
+              !o.skipped &&
+              o.occurrenceDate >= activeWeekDates[0] &&
+              o.occurrenceDate <= activeWeekDates[6],
+          )
+        : flexOccurrences;
+    return [...raw].sort(
+      (a, b) =>
+        Number(a.done) - Number(b.done) ||
+        a.occurrenceDate.localeCompare(b.occurrenceDate) ||
+        a.title.localeCompare(b.title),
+    );
+  }, [isWeek, activeWeekDates, occurrences, flexOccurrences]);
+
+  const allDayTabCount = allDayTabTasks.length + allDayTabOccs.length;
+  const allDayScopeLabel =
+    isWeek && activeWeekDates
+      ? `本周 · ${formatCompactRange(activeWeekDates[0], activeWeekDates[6])}`
+      : `${selectedDate === todayDate ? "今日" : formatDateShortCn(selectedDate)} · ${getDateSubtitle(selectedDate, false)}`;
+  const allDayHasSubtasks = useMemo(
+    () => allDayTabTasks.some((t) => t.subtasks.length > 0),
+    [allDayTabTasks],
+  );
 
   const totalDayCount = wovenItems.length + totalFlexCount;
   const totalDayDoneCount =
@@ -430,8 +492,8 @@ export function WorkbenchLeftPanel({
 
   // Scrollable Ready-to-Weave Pool & Read-Only Upcoming Schedule
   const poolItems = useMemo(
-    () => filterPoolTasks(tasks, poolFilter, effectivePoolTagFilter),
-    [tasks, poolFilter, effectivePoolTagFilter],
+    () => filterPoolTasks(tasks, poolFilter, effectivePoolTagFilter, tags),
+    [tasks, poolFilter, effectivePoolTagFilter, tags],
   );
   const p1PoolCount = useMemo(
     () => tasks.filter((t) => t.mode === "pool" && !t.done && t.priority === "P1").length,
@@ -445,17 +507,15 @@ export function WorkbenchLeftPanel({
   // Auto-reveal & scroll newly created / located all-day or pool tasks into view inside the left panel.
   useEffect(() => {
     if (!justWovenTaskId) return;
-    const isFlexTarget = flexTasks.some((t) => t.id === justWovenTaskId);
+    const isMonthFlexTarget = isMonth && flexTasks.some((t) => t.id === justWovenTaskId);
     const isMonthWovenTarget = isMonth && wovenItems.some((item) => item.id === justWovenTaskId);
-    const poolTarget = !isFlexTarget && !isMonthWovenTarget
+    const isAllDayTabTarget = !isMonthFlexTarget && bottomTab === "allday" && allDayTabTasks.some((t) => t.id === justWovenTaskId);
+    const poolTarget = !isMonthFlexTarget && !isMonthWovenTarget && !isAllDayTabTarget
       ? tasks.find((t) => t.id === justWovenTaskId && t.mode === "pool" && !t.done)
       : undefined;
 
-    if (!isFlexTarget && !isMonthWovenTarget && !poolTarget) return;
+    if (!isMonthFlexTarget && !isMonthWovenTarget && !isAllDayTabTarget && !poolTarget) return;
 
-    if (isFlexTarget && !isMonth && flexCollapsed) {
-      setFlexCollapsed(false);
-    }
     if (poolTarget) {
       if (bottomTab !== "pool") setBottomTab("pool");
       if (
@@ -464,7 +524,7 @@ export function WorkbenchLeftPanel({
       ) {
         setPoolFilter("all");
       }
-      if (effectivePoolTagFilter !== "all" && poolTarget.tagId !== effectivePoolTagFilter) {
+      if (!matchesTagFilter(tags, poolTarget.tagId, effectivePoolTagFilter)) {
         setPoolTagFilter("all");
       }
     }
@@ -473,10 +533,10 @@ export function WorkbenchLeftPanel({
     let raf2 = 0;
     raf1 = window.requestAnimationFrame(() => {
       raf2 = window.requestAnimationFrame(() => {
-        const container = isFlexTarget
-          ? (isMonth ? wovenListRef.current : flexListRef.current)
-          : isMonthWovenTarget
-            ? wovenListRef.current
+        const container = isMonthFlexTarget || isMonthWovenTarget
+          ? wovenListRef.current
+          : isAllDayTabTarget
+            ? flexListRef.current
             : poolListRef.current;
         if (!container) return;
         const nodes = container.querySelectorAll<HTMLElement>("[data-locate-task-id]");
@@ -583,10 +643,13 @@ export function WorkbenchLeftPanel({
             </div>
 
             <div className="dw-minical-grid">
-              {miniCells.map((cell) => {
+              {miniCells.map((cell, idx) => {
                 const isSel = cell.date === selectedDate;
                 const isToday = cell.date === todayDate;
                 const dotKind = miniDotMap.get(cell.date) ?? null;
+                const inWeek = Boolean(activeWeekSet?.has(cell.date));
+                const isWeekStart = inWeek && idx % 7 === 0;
+                const isWeekEnd = inWeek && idx % 7 === 6;
                 return (
                   <div
                     key={cell.date}
@@ -601,7 +664,7 @@ export function WorkbenchLeftPanel({
                         onSelectDate(cell.date);
                       }
                     }}
-                    className={`dw-minical-cell${pointerDropDate === cell.date ? " is-drop-over" : ""}`}
+                    className={`dw-minical-cell${inWeek ? " is-in-week" : ""}${isWeekStart ? " is-week-start" : ""}${isWeekEnd ? " is-week-end" : ""}${pointerDropDate === cell.date ? " is-drop-over" : ""}`}
                   >
                     <div
                       className={`dw-minical-pill${
@@ -683,7 +746,7 @@ export function WorkbenchLeftPanel({
                   textAlign: "center",
                   fontSize: 12,
                   color: "var(--w-text-3)",
-                  borderRadius: 8,
+                  borderRadius: "var(--w-radius-md)",
                   border: "1px dashed var(--w-border)",
                   background: "var(--w-surface)",
                 }}
@@ -697,7 +760,7 @@ export function WorkbenchLeftPanel({
                   const spanBadge = calcDayProgressLabel(t.dateStart, t.dateEnd, selectedDate);
                   const compactSpanProgress = spanBadge ? spanBadge.replace(/^第\s*|\s+/g, "") : null;
                   const tg = getTag(t.tagId);
-                  const noteText = t.note.trim();
+                  const noteText = formatTaskNotePreview(t.note);
                   const canPostpone = !t.done && t.dateStart === t.dateEnd;
                   const hasHover = !t.done && (canPostpone || Boolean(onStartFocus));
                   const hasDual = !t.done && canPostpone && Boolean(onStartFocus);
@@ -786,6 +849,7 @@ export function WorkbenchLeftPanel({
                 })}
                 {flexOccurrences.map((occ) => {
                   const tg = getTag(occ.tagId);
+                  const noteText = formatTaskNotePreview(occ.note);
                   return (
                     <div
                       key={occ.id}
@@ -832,7 +896,7 @@ export function WorkbenchLeftPanel({
                             )}
                             <span className="dw-event-micro-chip">重复</span>
                           </div>
-                          {occ.note.trim() && <div className="dw-woven-item-note">{occ.note.trim()}</div>}
+                          {noteText && <div className="dw-woven-item-note">{noteText}</div>}
                           <OccurrenceSubtasks
                             occ={occ}
                             onToggle={onToggleOccurrenceSubtaskDone}
@@ -911,7 +975,7 @@ export function WorkbenchLeftPanel({
                     const ev = item.task;
                     const tg = getTag(ev.tagId);
                     const subDone = ev.subtasks.filter((s) => s.done).length;
-                    const noteText = ev.note.trim();
+                    const noteText = formatTaskNotePreview(ev.note);
                     return (
                       <div
                         key={ev.id}
@@ -1011,7 +1075,7 @@ export function WorkbenchLeftPanel({
                   }
                   const occ = item.occ;
                   const tg = getTag(occ.tagId);
-                  const noteText = occ.note.trim();
+                  const noteText = formatTaskNotePreview(occ.note);
                   return (
                     <div
                       key={occ.id}
@@ -1154,263 +1218,22 @@ export function WorkbenchLeftPanel({
         </div>
       )}
 
-      {/* MIDDLE PINNED (Day View): Selected Day's Untimed / Multi-Day */}
-      {!isMonth && (
-        <div className="dw-flex-section">
-          <button
-            type="button"
-            className="dw-section-toggle"
-            aria-expanded={!flexCollapsed}
-            onClick={() => {
-              if (!flexCollapsed && flexListRef.current) {
-                scrollPositionsRef.current.flexScrollTop = flexListRef.current.scrollTop;
-              }
-              setFlexCollapsed((v) => !v);
-            }}
-          >
-            <div className="dw-section-title-group">
-              <span className="dw-section-title">全天 / 多日</span>
-              <span className="dw-section-count tabular-nums">{totalFlexCount}</span>
-            </div>
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              style={{
-                color: "var(--w-text-3)",
-                transform: flexCollapsed ? "rotate(-90deg)" : "rotate(0deg)",
-                transition: "transform 160ms var(--w-ease)",
-              }}
-              aria-hidden="true"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
-            </svg>
-          </button>
+      {/* All-day / Multi-day tasks are now pinned at the top of Day View & Week View,
+          freeing full vertical space here for Ready-to-Weave Pool & Upcoming. */}
 
-          {!flexCollapsed && (
-            <div
-              ref={flexListRef}
-              className="dw-flex-list win-scroll"
-              onScroll={(e) => {
-                scrollPositionsRef.current.flexScrollTop = e.currentTarget.scrollTop;
-              }}
-            >
-              {totalFlexCount === 0 ? (
-                <div style={{ fontSize: 12, color: "var(--w-text-3)", padding: "2px 0" }}>
-                  当日暂无全天或多日任务
-                </div>
-              ) : (
-                <>
-                  {flexTasks.map((t) => {
-                    const spanBadge = calcDayProgressLabel(t.dateStart, t.dateEnd, selectedDate);
-                    const rangeLabel = formatCompactRange(t.dateStart, t.dateEnd);
-                    const tagName = tagMap.get(t.tagId)?.name;
-                    const canPostpone = !t.done && t.dateStart === t.dateEnd;
-                    const hasHover = !t.done && (canPostpone || Boolean(onStartFocus));
-                    const hasDual = !t.done && canPostpone && Boolean(onStartFocus);
-                    const subSummary =
-                      t.subtasks.length > 0
-                        ? `${t.subtasks.filter((s) => s.done).length}/${t.subtasks.length}`
-                        : undefined;
-                    return (
-                      <div
-                        key={t.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => onOpenInspector(t.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            onOpenInspector(t.id);
-                          }
-                        }}
-                        className={`dw-flex-card${hasHover ? " has-hover-action" : ""}${hasDual ? " has-dual-hover-action" : ""}${selectedTaskId === t.id ? " is-selected" : ""}${justWovenTaskId === t.id ? " is-overdue-carried is-just-woven" : ""}`}
-                        data-locate-task-id={t.id}
-                        style={{ "--dw-flex-accent": getTaskDotHex(t.tagId) } as CSSProperties}
-                        {...taskTip(
-                          {
-                            title: t.title,
-                            period: spanBadge ? `${spanBadge}（${rangeLabel}）` : "全天",
-                            priority: t.priority,
-                            tagName,
-                            subtasks: subSummary,
-                            note: t.note,
-                            done: t.done,
-                          },
-                          "right",
-                        )}
-                      >
-                        <div className="dw-flex-card-head">
-                          <div className="dw-flex-card-left">
-                            <input
-                              type="checkbox"
-                              className="dw-checkbox"
-                              checked={t.done}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={() => onToggleTaskDone(t)}
-                            />
-                            <span className={`dw-flex-card-title${t.done ? " is-done" : ""}`}>{t.title}</span>
-                            <FocusCount taskId={t.id} />
-                          </div>
-                          <div className="dw-flex-card-right">
-                            {t.priority === "P1" && <span className="dw-prio-badge is-p1">P1</span>}
-                            {t.priority === "P2" && <span className="dw-prio-badge is-p2">P2</span>}
-                            <span className="dw-meta-inline tabular-nums">{spanBadge ?? "全天"}</span>
-                          </div>
-                        </div>
-                        <AllTaskSubtasks task={t} viewedDate={selectedDate} onQuickScheduleSubtask={onQuickScheduleSubtask}
-                          onLocateSubtaskSchedule={onLocateSubtaskSchedule} draggingSubtaskKey={draggingSubtaskKey}
-                          onSubtaskPointerDown={onSubtaskPointerDown} shouldSuppressSubtaskClick={shouldSuppressSubtaskClick}
-                          onToggleSubtaskDone={onToggleSubtaskDone} onReorderSubtasks={onReorderSubtasks}
-                          onExpand={locateExpandedFlexTask} onCollapse={keepCollapsedCardVisible} />
-                        {(!t.done && (canPostpone || onStartFocus)) && (
-                          <div className="dw-hover-action-group dw-flex-hover-action is-dual">
-                            {onStartFocus && (
-                              <button
-                                type="button"
-                                className="dw-return-pool-btn is-pomo"
-                                aria-label={`开始专注：${t.title}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onStartFocus({ taskId: t.id, title: t.title, meta: "全天" });
-                                }}
-                                {...tip("开始番茄专注", { side: "top" })}
-                              >
-                                <FocusIcon name="tomato" />
-                              </button>
-                            )}
-                            {canPostpone && (
-                              <PostponeDayButton date={t.dateStart} onPostpone={() => onPostponeTask(t)} />
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                  {flexOccurrences.map((occ) => (
-                    <div
-                      key={occ.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => onInspectRecurringRule?.(occ.ruleId)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          onInspectRecurringRule?.(occ.ruleId);
-                        }
-                      }}
-                      className={`dw-flex-card has-hover-action${!occ.done ? " has-dual-hover-action" : ""}`}
-                      style={{ "--dw-flex-accent": getTaskDotHex(occ.tagId) } as CSSProperties}
-                    >
-                      <div className="dw-flex-card-head">
-                        <div className="dw-flex-card-left">
-                          <input
-                            type="checkbox"
-                            className="dw-checkbox"
-                            checked={occ.done}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={() => onToggleOccurrenceDone(occ)}
-                          />
-                          <RecurringIcon />
-                          <span className={`dw-flex-card-title${occ.done ? " is-done" : ""}`}>
-                            {occ.title}
-                          </span>
-                          <FocusCount taskId={occ.id} />
-                        </div>
-                        <div className="dw-flex-card-right">
-                          {occ.priority === "P1" && <span className="dw-prio-badge is-p1">P1</span>}
-                          {occ.priority === "P2" && <span className="dw-prio-badge is-p2">P2</span>}
-                          <span className="dw-meta-inline">全天</span>
-                        </div>
-                      </div>
-                      <OccurrenceSubtasks
-                        occ={occ}
-                        onToggle={onToggleOccurrenceSubtaskDone}
-                        onExpand={locateExpandedFlexTask}
-                        onCollapse={keepCollapsedCardVisible}
-                      />
-                      {!occ.done ? (
-                        <div className="dw-hover-action-group dw-flex-hover-action is-dual">
-                          {onStartFocus && (
-                            <button
-                              type="button"
-                              className="dw-return-pool-btn is-pomo"
-                              aria-label={`开始专注：${occ.title}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onStartFocus({ taskId: occ.id, title: occ.title, meta: "全天" });
-                              }}
-                              {...tip("开始番茄专注", { side: "top" })}
-                            >
-                              <FocusIcon name="tomato" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="dw-return-pool-btn"
-                            aria-label="推迟到明天"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onPostponeOccurrence(occ);
-                            }}
-                            {...tip(
-                              occ.occurrenceDate === todayDate
-                                ? `推迟到明天（${formatDateShortCn(shiftDate(occ.occurrenceDate, 1))}）`
-                                : `推迟一天（${formatDateShortCn(shiftDate(occ.occurrenceDate, 1))}）`,
-                              { side: "top" },
-                            )}
-                          >
-                            <PostponeTomorrowIcon />
-                          </button>
-                          <button
-                            type="button"
-                            className="dw-return-pool-btn"
-                            aria-label="移除当日重复安排"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSkipOccurrence(occ);
-                            }}
-                            {...tip("移除当日重复安排", { side: "left" })}
-                          >
-                            <RemoveIcon />
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="dw-return-pool-btn dw-flex-hover-action"
-                          aria-label="移除当日重复安排"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSkipOccurrence(occ);
-                          }}
-                          {...tip("移除当日重复安排", { side: "left" })}
-                        >
-                          <RemoveIcon />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* BOTTOM SCROLLABLE: Unscheduled Task Pool ("待安排") & Read-Only Upcoming ("未来安排") */}
+      {/* BOTTOM SCROLLABLE: Unscheduled Pool ("待安排") / All-Day & Multi-Day ("全天") / Upcoming ("未来") */}
       <div className="dw-pool-section">
         <div className="dw-pool-head">
-          <div className="dw-pool-tabs" role="tablist" aria-label="待安排与未来安排">
+          <div className="dw-pool-tabs" role="tablist" aria-label="待安排、全天与未来安排">
             <button
               type="button"
               role="tab"
               aria-selected={bottomTab === "pool"}
               className={`dw-pool-tab${bottomTab === "pool" ? " is-active" : ""}`}
               onClick={() => {
+                if (flexListRef.current) {
+                  scrollPositionsRef.current.flexScrollTop = flexListRef.current.scrollTop;
+                }
                 if (upcomingListRef.current) {
                   scrollPositionsRef.current.upcomingScrollTop = upcomingListRef.current.scrollTop;
                 }
@@ -1425,18 +1248,41 @@ export function WorkbenchLeftPanel({
             <button
               type="button"
               role="tab"
+              aria-selected={bottomTab === "allday"}
+              className={`dw-pool-tab${bottomTab === "allday" ? " is-active" : ""}`}
+              onClick={() => {
+                if (poolListRef.current) {
+                  scrollPositionsRef.current.poolScrollTop = poolListRef.current.scrollTop;
+                }
+                if (upcomingListRef.current) {
+                  scrollPositionsRef.current.upcomingScrollTop = upcomingListRef.current.scrollTop;
+                }
+                setDurPopoverId(null);
+                setBottomTab("allday");
+              }}
+              {...tip(`${allDayScopeLabel} 全天与多日安排`, { side: "top" })}
+            >
+              <span>全天</span>
+              <span className="dw-pool-tab-count tabular-nums">{allDayTabCount}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={bottomTab === "upcoming"}
               className={`dw-pool-tab${bottomTab === "upcoming" ? " is-active" : ""}`}
               onClick={() => {
                 if (poolListRef.current) {
                   scrollPositionsRef.current.poolScrollTop = poolListRef.current.scrollTop;
                 }
+                if (flexListRef.current) {
+                  scrollPositionsRef.current.flexScrollTop = flexListRef.current.scrollTop;
+                }
                 setDurPopoverId(null);
                 setBottomTab("upcoming");
               }}
               {...tip("今天之后已安排的事项（仅浏览）", { side: "top" })}
             >
-              <span>未来安排</span>
+              <span>未来</span>
               <span className="dw-pool-tab-count tabular-nums">{upcomingItems.length}</span>
             </button>
           </div>
@@ -1500,7 +1346,7 @@ export function WorkbenchLeftPanel({
                   const showPop = durPopoverId === t.id;
                   const tg = getTag(t.tagId);
                   const subDone = t.subtasks.filter((s) => s.done).length;
-                  const noteText = t.note.trim();
+                  const noteText = formatTaskNotePreview(t.note);
                   return (
                     <div
                       key={t.id}
@@ -1548,7 +1394,7 @@ export function WorkbenchLeftPanel({
                           <span className="dw-pool-tag-inline">
                             <span
                               className="dw-section-dot"
-                              style={{ background: TAG_COLOR_CSS[tg.color] ?? TAG_COLOR_CSS.blue }}
+                              style={{ background: resolveTaskDotCss(tg) }}
                               aria-hidden="true"
                             />
                             {tg.name}
@@ -1600,6 +1446,276 @@ export function WorkbenchLeftPanel({
               )}
             </div>
           </>
+        ) : bottomTab === "allday" ? (
+          <>
+            <div className="dw-allday-tab-scope">
+              <span className="dw-allday-tab-scope-label tabular-nums">{allDayScopeLabel}</span>
+              {allDayHasSubtasks && !isMonth && (
+                <span className="dw-allday-tab-scope-hint">子任务可拖入右侧时间轴</span>
+              )}
+            </div>
+            <div
+              ref={flexListRef}
+              className="dw-pool-list dw-allday-tab-list win-scroll"
+              role="tabpanel"
+              aria-label="全天与多日安排列表"
+              onScroll={(e) => {
+                scrollPositionsRef.current.flexScrollTop = e.currentTarget.scrollTop;
+              }}
+            >
+              {allDayTabCount === 0 ? (
+                <div className="dw-pool-empty">
+                  {isWeek ? "本周暂无全天或多日安排" : "当日暂无全天或多日安排"}
+                </div>
+              ) : (
+                <>
+                  {allDayTabTasks.map((t) => {
+                    const isMultiDay = (t.dateEnd || t.dateStart) > t.dateStart;
+                    const daySpanLabel = !isWeek
+                      ? calcDayProgressLabel(t.dateStart, t.dateEnd, selectedDate)
+                      : null;
+                    const rangeLabel = isMultiDay
+                      ? formatCompactRange(t.dateStart, t.dateEnd || t.dateStart)
+                      : isWeek
+                        ? t.dateStart === todayDate
+                          ? "今日"
+                          : formatDateShortCn(t.dateStart)
+                        : "全天";
+                    const badgeText = daySpanLabel ?? rangeLabel;
+                    const canPostpone = !t.done && !isMultiDay;
+                    const hasHover = !t.done && (canPostpone || Boolean(onStartFocus));
+                    const hasDual = !t.done && canPostpone && Boolean(onStartFocus);
+                    const accentHex = getTaskDotHex(t.tagId);
+                    const tg = getTag(t.tagId);
+                    const subDone = t.subtasks.filter((s) => s.done).length;
+                    const noteText = formatTaskNotePreview(t.note);
+                    return (
+                      <div
+                        key={t.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => onOpenInspector(t.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onOpenInspector(t.id);
+                          }
+                        }}
+                        style={{ "--dw-flex-accent": accentHex } as CSSProperties}
+                        className={`dw-flex-card${hasHover ? " has-hover-action" : ""}${
+                          hasDual ? " has-dual-hover-action" : ""
+                        }${selectedTaskId === t.id ? " is-selected" : ""}${
+                          justWovenTaskId === t.id ? " is-just-woven" : ""
+                        }`}
+                        data-locate-task-id={t.id}
+                        {...taskTip(
+                          {
+                            title: t.title,
+                            period: isMultiDay
+                              ? `${formatCompactRange(t.dateStart, t.dateEnd || t.dateStart)}${daySpanLabel ? `（${daySpanLabel}）` : ""}`
+                              : isWeek
+                                ? `${formatDateShortCn(t.dateStart)} 全天`
+                                : "全天",
+                            priority: t.priority,
+                            tagName: getTagFullPath(tags, tg) || undefined,
+                            subtasks: t.subtasks.length > 0 ? `${subDone}/${t.subtasks.length}` : undefined,
+                            note: t.note,
+                            done: t.done,
+                          },
+                          "right",
+                        )}
+                      >
+                        <div className="dw-flex-card-head">
+                          <div className="dw-flex-card-left">
+                            <input
+                              type="checkbox"
+                              className="dw-checkbox"
+                              checked={t.done}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => onToggleTaskDone(t)}
+                            />
+                            <span className={`dw-flex-card-title${t.done ? " is-done" : ""}`}>{t.title}</span>
+                            <FocusCount taskId={t.id} />
+                          </div>
+                          <div className="dw-flex-card-right">
+                            {t.priority === "P1" && <span className="dw-prio-badge is-p1">P1</span>}
+                            {t.priority === "P2" && <span className="dw-prio-badge is-p2">P2</span>}
+                            <span className="dw-meta-inline tabular-nums">{badgeText}</span>
+                          </div>
+                        </div>
+                        {noteText && <div className="dw-flex-card-note">{noteText}</div>}
+                        <AllTaskSubtasks
+                          task={t}
+                          viewedDate={selectedDate}
+                          onToggleSubtaskDone={onToggleSubtaskDone}
+                          onReorderSubtasks={onReorderSubtasks}
+                          onQuickScheduleSubtask={!isMonth ? onQuickScheduleSubtask : undefined}
+                          onLocateSubtaskSchedule={onLocateSubtaskSchedule}
+                          draggingSubtaskKey={!isMonth ? draggingSubtaskKey : null}
+                          onSubtaskPointerDown={!isMonth ? onSubtaskPointerDown : undefined}
+                          shouldSuppressSubtaskClick={!isMonth ? shouldSuppressSubtaskClick : undefined}
+                          onExpand={locateExpandedFlexTask}
+                          onCollapse={keepCollapsedCardVisible}
+                        />
+                        {hasHover && (
+                          <div className={`dw-hover-action-group dw-flex-hover-action${hasDual ? " is-dual" : ""}`}>
+                            {onStartFocus && (
+                              <button
+                                type="button"
+                                className="dw-return-pool-btn is-pomo"
+                                aria-label={`开始专注：${t.title}`}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onStartFocus({ taskId: t.id, title: t.title, meta: "全天" });
+                                }}
+                                {...tip("开始番茄专注", { side: "top" })}
+                              >
+                                <FocusIcon name="tomato" />
+                              </button>
+                            )}
+                            {canPostpone && (
+                              <PostponeDayButton date={t.dateStart} onPostpone={() => onPostponeTask(t)} />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {allDayTabOccs.map((occ) => {
+                    const tg = getTag(occ.tagId);
+                    const occSubs = occ.subtasks ?? [];
+                    const subDone = occSubs.filter((s) => s.done).length;
+                    const accentHex = getTaskDotHex(occ.tagId);
+                    const badgeText = isWeek
+                      ? occ.occurrenceDate === todayDate
+                        ? "今日"
+                        : formatDateShortCn(occ.occurrenceDate)
+                      : "全天";
+                    return (
+                      <div
+                        key={occ.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => onInspectRecurringRule?.(occ.ruleId)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onInspectRecurringRule?.(occ.ruleId);
+                          }
+                        }}
+                        style={{ "--dw-flex-accent": accentHex } as CSSProperties}
+                        className={`dw-flex-card has-hover-action${!occ.done ? " has-dual-hover-action" : ""}`}
+                        {...taskTip(
+                          {
+                            title: occ.title,
+                            period: isWeek ? `${formatDateShortCn(occ.occurrenceDate)} 全天 · 重复` : "全天 · 重复",
+                            priority: occ.priority,
+                            tagName: getTagFullPath(tags, tg) || undefined,
+                            subtasks: occSubs.length > 0 ? `${subDone}/${occSubs.length}` : undefined,
+                            note: occ.note,
+                            done: occ.done,
+                          },
+                          "right",
+                        )}
+                      >
+                        <div className="dw-flex-card-head">
+                          <div className="dw-flex-card-left">
+                            <input
+                              type="checkbox"
+                              className="dw-checkbox"
+                              checked={occ.done}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => onToggleOccurrenceDone(occ)}
+                            />
+                            <RecurringIcon />
+                            <span className={`dw-flex-card-title${occ.done ? " is-done" : ""}`}>{occ.title}</span>
+                            <FocusCount taskId={occ.id} />
+                          </div>
+                          <div className="dw-flex-card-right">
+                            {occ.priority === "P1" && <span className="dw-prio-badge is-p1">P1</span>}
+                            {occ.priority === "P2" && <span className="dw-prio-badge is-p2">P2</span>}
+                            <span className="dw-meta-inline tabular-nums">{badgeText}</span>
+                          </div>
+                        </div>
+                        <OccurrenceSubtasks
+                          occ={occ}
+                          onToggle={onToggleOccurrenceSubtaskDone}
+                          onExpand={locateExpandedFlexTask}
+                          onCollapse={keepCollapsedCardVisible}
+                        />
+                        {!occ.done ? (
+                          <div className="dw-hover-action-group dw-flex-hover-action is-dual">
+                            {onStartFocus && (
+                              <button
+                                type="button"
+                                className="dw-return-pool-btn is-pomo"
+                                aria-label={`开始专注：${occ.title}`}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onStartFocus({ taskId: occ.id, title: occ.title, meta: "全天" });
+                                }}
+                                {...tip("开始番茄专注", { side: "top" })}
+                              >
+                                <FocusIcon name="tomato" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="dw-return-pool-btn"
+                              aria-label="推迟到明天"
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPostponeOccurrence(occ);
+                              }}
+                              {...tip(
+                                occ.occurrenceDate === todayDate
+                                  ? `推迟到明天（${formatDateShortCn(shiftDate(occ.occurrenceDate, 1))}）`
+                                  : `推迟一天（${formatDateShortCn(shiftDate(occ.occurrenceDate, 1))}）`,
+                                { side: "top" },
+                              )}
+                            >
+                              <PostponeTomorrowIcon />
+                            </button>
+                            <button
+                              type="button"
+                              className="dw-return-pool-btn"
+                              aria-label="移除当日重复安排"
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSkipOccurrence(occ);
+                              }}
+                              {...tip("移除当日重复安排", { side: "left" })}
+                            >
+                              <RemoveIcon />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="dw-return-pool-btn dw-flex-hover-action"
+                            aria-label="移除当日重复安排"
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSkipOccurrence(occ);
+                            }}
+                            {...tip("移除当日重复安排", { side: "left" })}
+                          >
+                            <RemoveIcon />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          </>
         ) : (
           <div
             ref={upcomingListRef}
@@ -1623,7 +1739,7 @@ export function WorkbenchLeftPanel({
                       title: t.title,
                       schedule: formatUpcomingSchedule(t, todayDate),
                       priority: t.priority,
-                      tagName: tagMap.get(t.tagId)?.name,
+                      tagName: getTagFullPath(tags, tagMap.get(t.tagId)) || undefined,
                       note: t.note,
                     },
                     "right",

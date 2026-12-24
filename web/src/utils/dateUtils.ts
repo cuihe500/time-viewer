@@ -176,6 +176,34 @@ export function buildWeekRowForDate(selectedDate: string): CalendarCell[] {
   return row;
 }
 
+export function buildWeekDates(selectedDate: string): string[] {
+  const dow = weekdayNumMon1(selectedDate);
+  const monday = shiftDate(selectedDate, -(dow - 1));
+  return Array.from({ length: 7 }, (_, i) => shiftDate(monday, i));
+}
+
+export function isoWeekNumber(dateStr: string): number {
+  const { year, month, day } = parseDateParts(dateStr);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  const dayNum = dt.getUTCDay() || 7;
+  dt.setUTCDate(dt.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
+  return Math.ceil(((dt.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+}
+
+export function formatWeekHeadingCn(weekDates: readonly string[]): string {
+  if (weekDates.length === 0) return "";
+  const s = parseDateParts(weekDates[0]);
+  const e = parseDateParts(weekDates[weekDates.length - 1]);
+  if (s.year !== e.year) {
+    return `${s.year}年${s.month}月${s.day}日 – ${e.year}年${e.month}月${e.day}日`;
+  }
+  if (s.month !== e.month) {
+    return `${s.year}年${s.month}月${s.day}日 – ${e.month}月${e.day}日`;
+  }
+  return `${s.year}年${s.month}月${s.day}日 – ${e.day}日`;
+}
+
 export function fmtMinutes(totalMins: number): string {
   const clamped = Math.max(0, Math.min(24 * 60, Math.round(totalMins)));
   const h = Math.floor(clamped / 60);

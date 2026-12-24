@@ -1,4 +1,5 @@
 import type { PomodoroSession, PomodoroTargetStat, RecurringOccurrence, Tag, Task } from "../types/timeviewer.ts";
+import { resolveRootTagId } from "./tags.ts";
 
 export function indexFocusStats(rows: PomodoroTargetStat[]) {
   const parents = new Map<string, PomodoroTargetStat>();
@@ -83,11 +84,14 @@ export function buildFocusReview(
       ? `${target.title}（${target.occurrenceDate}）`
       : target?.title || row.taskTitleSnapshot || "历史任务";
     add(byTask, row.taskId, row.taskId ? title : "自由专注", row);
-    // Tag identity is not stored in old session snapshots.
+    // Tag identity is not stored in old session snapshots; secondary tags aggregate under their parent tag.
     const tag = target ? target.tagId || "" : null;
     if (!row.taskId) add(byTag, null, "自由专注", row);
     else if (tag === null || (tag && !names.has(tag))) add(byTag, "history", "标签未知", row);
-    else add(byTag, `tag:${tag}`, names.get(tag) || "无标签", row);
+    else {
+      const rootTag = tag ? resolveRootTagId(tags, tag) : "";
+      add(byTag, `tag:${rootTag}`, names.get(rootTag) || "无标签", row);
+    }
   }
   const ranked = (groups: Map<string | null, FocusGroup>) =>
     Array.from(groups.values()).sort((a, b) => b.seconds - a.seconds);

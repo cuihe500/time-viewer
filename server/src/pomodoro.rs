@@ -900,4 +900,17 @@ impl UserPomodoroRegistry {
         let mut guard = self.timers.lock().await;
         guard.remove(&user_id);
     }
+
+    pub async fn is_task_actively_bound(&self, user_id: Uuid, task_id: &str) -> bool {
+        let timer_arc = {
+            let guard = self.timers.lock().await;
+            guard.get(&user_id).cloned()
+        };
+        let Some(timer_arc) = timer_arc else {
+            return false;
+        };
+        let timer = timer_arc.lock().await;
+        timer.state.status != Status::Idle
+            && timer.state.bound_task_id.as_deref() == Some(task_id)
+    }
 }

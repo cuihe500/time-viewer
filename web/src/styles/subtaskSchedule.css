@@ -31,7 +31,7 @@
   gap: 3.5px;
   height: 17px;
   padding: 0 5.5px;
-  border-radius: 5px;
+  border-radius: min(5px, var(--w-radius-sm));
   background: var(--w-success-soft);
   border: 1px solid var(--w-success-border);
   color: var(--w-success-text);
@@ -123,3 +123,102 @@
 .dw-subtask-arrange.is-scheduled:active { cursor: pointer; }
 .dw-subtask-arrange:focus-visible { outline: 2px solid var(--w-focus-outline); }
 .dw-event-parent-name { max-width: 140px; }
+
+/* Collapsible Historical Completed Subtasks */
+.dw-all-task-subtasks-grouped {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.dw-all-task-subtasks-sublist {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  gap: 4px;
+  box-sizing: border-box;
+}
+.dw-subtask-history-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.dw-subtask-history-group.is-compact {
+  gap: 4px;
+  margin-top: 2px;
+  margin-bottom: 0;
+}
+.dw-subtask-history-toggle {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--w-radius-md);
+  border: 1px dashed var(--w-border-strong);
+  background: color-mix(in srgb, var(--w-subtle) 72%, transparent);
+  color: var(--w-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition:
+    background-color var(--w-dur-fast) var(--w-ease),
+    border-color var(--w-dur-fast) var(--w-ease),
+    color var(--w-dur-fast) var(--w-ease);
+}
+.dw-subtask-history-toggle.is-compact {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--w-radius-sm);
+  font-size: 11.5px;
+  gap: 5px;
+}
+.dw-subtask-history-toggle:hover {
+  background: var(--w-hover);
+  border-color: var(--w-accent-border);
+  color: var(--w-text);
+}
+.dw-subtask-history-toggle.is-open {
+  border-style: solid;
+  border-color: var(--w-border);
+  background: var(--w-subtle);
+}
+.dw-subtask-history-chev {
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: transform var(--w-dur-fast) var(--w-ease);
+}
+.dw-subtask-history-toggle.is-open .dw-subtask-history-chev {
+  transform: rotate(90deg);
+}
+.dw-subtask-history-label {
+  white-space: nowrap;
+}
+.dw-subtask-history-count {
+  font-family: var(--w-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 6px;
+  height: 17px;
+  line-height: 17px;
+  border-radius: var(--w-radius-pill);
+  background: var(--w-count-pill-bg);
+  color: var(--w-text-2);
+}
+.dw-subtask-history-toggle.is-compact .dw-subtask-history-count {
+  font-size: 10.5px;
+  height: 15px;
+  line-height: 15px;
+  padding: 0 5px;
+}
+.dw-subtask-history-action {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--w-text-3);
+}
+.dw-subtask-history-list {
+  opacity: 0.88;
+  margin-bottom: 0 !important;
+}

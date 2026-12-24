@@ -1,6 +1,7 @@
 //! Unified dual-engine storage facade supporting PostgreSQL (`PgStorage`) and Per-User SQLite (`SqliteStorage`).
 
 pub mod pg;
+mod pg_notes;
 mod pg_recurring;
 pub mod sqlite_auth;
 pub mod sqlite_workspace;
@@ -16,12 +17,13 @@ use crate::config::StorageConfig;
 use crate::error::{AppError, AppResult};
 use crate::holiday_calendar::Snapshot as HolidaySnapshot;
 use crate::models::{
-    DraftDto, DraftInput, InviteCodeDto, PomodoroDailyStatDto, PomodoroScope, PomodoroSession,
-    PomodoroTargetStat, PostponeRecurringOccurrenceInput, PostponeRecurringResultDto,
-    RecurringOccurrenceDto, RecurringOccurrenceStateInput, RecurringRuleDto, RecurringRuleInput,
-    RescheduleRecurringOccurrenceInput, RescheduleRecurringResultDto, SubtaskSchedule, TagDto,
-    TaskDto, TaskInput, TaskScheduleChange, UndoPostponeRecurringOccurrenceInput, UserDto,
-    UserRecord, WorkspaceBackup, WorkspaceSnapshotDto,
+    DraftDto, DraftInput, InviteCodeDto, NoteDto, NoteGroupDto, NoteInput, PomodoroDailyStatDto,
+    PomodoroScope, PomodoroSession, PomodoroTargetStat, PostponeRecurringOccurrenceInput,
+    PostponeRecurringResultDto, RecurringOccurrenceDto, RecurringOccurrenceStateInput,
+    RecurringRuleDto, RecurringRuleInput, RescheduleRecurringOccurrenceInput,
+    RescheduleRecurringResultDto, SubtaskSchedule, TagDto, TaskDto, TaskInput, TaskScheduleChange,
+    TrashKind, UndoPostponeRecurringOccurrenceInput, UndoRestartTaskInput, UserDto, UserRecord,
+    WorkspaceBackup, WorkspaceSnapshotDto,
 };
 use pg::PgStorage;
 use sqlite_auth::SqliteAuthDb;
@@ -349,10 +351,16 @@ impl Storage {
 
     // ---- Tags ----
 
-    pub async fn create_tag(&self, user_id: Uuid, name: &str, color: &str) -> AppResult<TagDto> {
+    pub async fn create_tag(
+        &self,
+        user_id: Uuid,
+        name: &str,
+        color: &str,
+        parent_id: Option<&str>,
+    ) -> AppResult<TagDto> {
         match self {
-            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.create_tag(name, color)),
-            Self::Postgres(p) => p.create_tag(user_id, name, color).await,
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.create_tag(name, color, parent_id)),
+            Self::Postgres(p) => p.create_tag(user_id, name, color, parent_id).await,
         }
     }
 
@@ -362,10 +370,13 @@ impl Storage {
         tag_id: &str,
         name: &str,
         color: &str,
+        parent_id: Option<&str>,
     ) -> AppResult<TagDto> {
         match self {
-            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.update_tag(tag_id, name, color)),
-            Self::Postgres(p) => p.update_tag(user_id, tag_id, name, color).await,
+            Self::Sqlite(s) => {
+                s.with_workspace(user_id, |ws| ws.update_tag(tag_id, name, color, parent_id))
+            }
+            Self::Postgres(p) => p.update_tag(user_id, tag_id, name, color, parent_id).await,
         }
     }
 
@@ -446,6 +457,48 @@ impl Storage {
         }
     }
 
+    pub async fn cancel_task(&self, user_id: Uuid, task_id: &str) -> AppResult<TaskDto> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.cancel_task(task_id)),
+            Self::Postgres(p) => p.cancel_task(user_id, task_id).await,
+        }
+    }
+
+    pub async fn undo_cancel_task(
+        &self,
+        user_id: Uuid,
+        task_id: &str,
+        expected_updated_at: Option<&str>,
+    ) -> AppResult<TaskDto> {
+        match self {
+            Self::Sqlite(s) => {
+                s.with_workspace(user_id, |ws| ws.undo_cancel_task(task_id, expected_updated_at))
+            }
+            Self::Postgres(p) => {
+                p.undo_cancel_task(user_id, task_id, expected_updated_at)
+                    .await
+            }
+        }
+    }
+
+    pub async fn restart_task(&self, user_id: Uuid, task_id: &str) -> AppResult<TaskDto> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.restart_task(task_id)),
+            Self::Postgres(p) => p.restart_task(user_id, task_id).await,
+        }
+    }
+
+    pub async fn undo_restart_task(
+        &self,
+        user_id: Uuid,
+        input: UndoRestartTaskInput,
+    ) -> AppResult<TaskDto> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.undo_restart_task(input)),
+            Self::Postgres(p) => p.undo_restart_task(user_id, input).await,
+        }
+    }
+
     pub async fn soft_delete_task(&self, user_id: Uuid, task_id: &str) -> AppResult<TaskDto> {
         match self {
             Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.soft_delete_task(task_id)),
@@ -467,10 +520,115 @@ impl Storage {
         }
     }
 
-    pub async fn empty_trash(&self, user_id: Uuid) -> AppResult<usize> {
+    pub async fn empty_trash(&self, user_id: Uuid, kind: TrashKind) -> AppResult<usize> {
         match self {
-            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.empty_trash()),
-            Self::Postgres(p) => p.empty_trash(user_id).await,
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.empty_trash(kind)),
+            Self::Postgres(p) => p.empty_trash(user_id, kind).await,
+        }
+    }
+
+    // ---- Note Groups & Notes ----
+
+    pub async fn create_note_group(&self, user_id: Uuid, name: &str) -> AppResult<NoteGroupDto> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.create_note_group(name)),
+            Self::Postgres(p) => p.create_note_group(user_id, name).await,
+        }
+    }
+
+    pub async fn update_note_group(
+        &self,
+        user_id: Uuid,
+        group_id: &str,
+        name: &str,
+    ) -> AppResult<NoteGroupDto> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.update_note_group(group_id, name)),
+            Self::Postgres(p) => p.update_note_group(user_id, group_id, name).await,
+        }
+    }
+
+    pub async fn delete_note_group(&self, user_id: Uuid, group_id: &str) -> AppResult<()> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.delete_note_group(group_id)),
+            Self::Postgres(p) => p.delete_note_group(user_id, group_id).await,
+        }
+    }
+
+    pub async fn reorder_note_groups(
+        &self,
+        user_id: Uuid,
+        group_ids: &[String],
+    ) -> AppResult<Vec<NoteGroupDto>> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.reorder_note_groups(group_ids)),
+            Self::Postgres(p) => p.reorder_note_groups(user_id, group_ids).await,
+        }
+    }
+
+    pub async fn create_note(&self, user_id: Uuid, input: NoteInput) -> AppResult<NoteDto> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.create_note(input)),
+            Self::Postgres(p) => p.create_note(user_id, input).await,
+        }
+    }
+
+    pub async fn update_note(
+        &self,
+        user_id: Uuid,
+        note_id: &str,
+        input: NoteInput,
+    ) -> AppResult<NoteDto> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.update_note(note_id, input)),
+            Self::Postgres(p) => p.update_note(user_id, note_id, input).await,
+        }
+    }
+
+    pub async fn append_note(
+        &self,
+        user_id: Uuid,
+        note_id: &str,
+        content: &str,
+    ) -> AppResult<NoteDto> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.append_note(note_id, content)),
+            Self::Postgres(p) => p.append_note(user_id, note_id, content).await,
+        }
+    }
+
+    pub async fn move_note_to_group(
+        &self,
+        user_id: Uuid,
+        note_id: &str,
+        group_id: &str,
+    ) -> AppResult<NoteDto> {
+        match self {
+            Self::Sqlite(s) => {
+                s.with_workspace(user_id, |ws| ws.move_note_to_group(note_id, group_id))
+            }
+            Self::Postgres(p) => p.move_note_to_group(user_id, note_id, group_id).await,
+        }
+    }
+
+    pub async fn soft_delete_note(&self, user_id: Uuid, note_id: &str) -> AppResult<NoteDto> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.soft_delete_note(note_id)),
+            Self::Postgres(p) => p.soft_delete_note(user_id, note_id).await,
+        }
+    }
+
+    pub async fn restore_note(&self, user_id: Uuid, note_id: &str) -> AppResult<NoteDto> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.restore_note(note_id)),
+            Self::Postgres(p) => p.restore_note(user_id, note_id).await,
+        }
+    }
+
+    pub async fn purge_note(&self, user_id: Uuid, note_id: &str) -> AppResult<()> {
+        match self {
+            Self::Sqlite(s) => s.with_workspace(user_id, |ws| ws.purge_note(note_id)),
+            Self::Postgres(p) => p.purge_note(user_id, note_id).await,
         }
     }
 

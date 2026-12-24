@@ -33,7 +33,7 @@ export function HolidayCalendarSettings({ compact = false, onResult }: { compact
     </ul>
     <small>日历仅供参考，以国务院公告为准；更新不影响已有任务和执行记录。</small>
   </>;
-  const updateButton = <button type="button" className={compact ? "dw-btn-ghost" : "quiet-button"} disabled={busy} onClick={() => void check()}>{busy ? "正在检查…" : compact ? "检查更新" : "检查节假日更新"}</button>;
+  const updateButton = <button type="button" className="dw-btn-ghost" disabled={busy} onClick={() => void check()}>{busy ? "正在检查…" : compact ? "检查更新" : "检查节假日更新"}</button>;
   return <div className={`holiday-calendar-settings${compact ? " is-compact" : ""}`} aria-label="法定节假日数据">
     {compact ? <>
       <div className="settings-dialog-row"><span className="settings-field-copy"><strong>已覆盖 {snapshot.years.map((data) => data.year).join("、")} 年法定节假日安排</strong><small>最近成功检查：{checkedAt}</small></span><div className="settings-holiday-actions"><button type="button" className="settings-text-button" aria-expanded={detailsOpen} aria-controls="settings-holiday-details" onClick={() => setDetailsOpen(!detailsOpen)}>{detailsOpen ? "收起详情" : "查看详情"}</button>{updateButton}</div></div>
@@ -64,6 +64,6 @@ export function HolidayCoverageNotice({ from, to = from, recurringStarts = [] }:
   }
   return <div className="holiday-coverage holiday-calendar-notice missing" role="status">
     <span>{missing.map((year) => holidayYearMessage(year, snapshot)).join(" ")} 未覆盖年份暂不推测法定休假与调休；法定工作日重复不作猜测。</span>
-    <button type="button" className="quiet-button" disabled={snapshot.checking || retrying} onClick={() => void retry()}>{snapshot.checking || retrying ? "更新中…" : "检查更新"}</button>
+    <button type="button" className="dw-btn-ghost" disabled={snapshot.checking || retrying} onClick={() => void retry()}>{snapshot.checking || retrying ? "更新中…" : "检查更新"}</button>
   </div>;
 }

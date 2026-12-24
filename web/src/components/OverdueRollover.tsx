@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { resolveTaskDotCss, type Tag, type Task } from "../types/timeviewer";
 import { fmtMinutes, formatDateShortCn, shiftDate } from "../utils/dateUtils";
 import { blockedBySubtasks, isMultiDay, overdueDate, planOverdue, type OverdueAction } from "../utils/overdueRollover";
+import { getTaskCancelBlockReason } from "../utils/taskCancel";
 import { tip } from "./TooltipHost";
 import "../styles/overdue-rollover.css";
 
@@ -14,11 +15,12 @@ export interface OverdueRolloverProps {
   occupied: Parameters<typeof planOverdue>[5];
   tags: Tag[];
   busy: boolean;
+  activeFocusTaskId?: string | null;
   onAction: (action: OverdueAction, taskId?: string) => void;
   onToday: () => void;
 }
 
-export function OverdueRollover({ selectedDate, today, now, snapStep, tasks, occupied, tags, busy, onAction, onToday }: OverdueRolloverProps) {
+export function OverdueRollover({ selectedDate, today, now, snapStep, tasks, occupied, tags, busy, activeFocusTaskId, onAction, onToday }: OverdueRolloverProps) {
   const isToday = selectedDate === today;
   const count = tasks.length;
   const [openedDate, setOpenedDate] = useState<string | null>(null);
@@ -110,6 +112,7 @@ export function OverdueRollover({ selectedDate, today, now, snapStep, tasks, occ
                     ? `子任务 ${task.subtasks.filter((s) => s.done).length}/${task.subtasks.length}`
                     : "";
                   const hasAttrs = Boolean(tag || subCountText);
+                  const cancelBlockReason = getTaskCancelBlockReason(task, activeFocusTaskId);
                   return (
                     <article className="dw-overdue-row" key={task.id} data-task-id={task.id}>
                       <div className="dw-overdue-line dw-overdue-main">
@@ -142,6 +145,11 @@ export function OverdueRollover({ selectedDate, today, now, snapStep, tasks, occ
                             title={blockedBySubtasks(task, "pool") ? "请先调整或取消子任务的时间安排" : undefined}
                             onClick={() => { closeButton.current?.focus(); onAction("pool", task.id); }}>
                             待安排
+                          </button>
+                          <button type="button" className="dw-overdue-btn is-cancel" disabled={busy || Boolean(cancelBlockReason)}
+                            title={cancelBlockReason ?? "取消该任务，保留记录以便后续重启"}
+                            onClick={() => { closeButton.current?.focus(); onAction("cancel", task.id); }}>
+                            取消
                           </button>
                           <button type="button" className="dw-overdue-btn is-complete" disabled={busy}
                             onClick={() => { closeButton.current?.focus(); onAction("done", task.id); }}>

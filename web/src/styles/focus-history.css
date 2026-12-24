@@ -5,14 +5,44 @@ html:not(.dw-floating-doc), body:not(.dw-floating-doc) { overflow-x: clip; }
 .dw-focus-count {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   flex: none;
-  gap: 4px;
+  gap: 3px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: min(4px, var(--w-radius-sm));
+  background: var(--w-subtle);
+  border: 1px solid var(--w-border);
   color: var(--w-text-2);
-  font-size: 12px;
-  font-weight: 500;
+  font-family: var(--w-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
   white-space: nowrap;
+  transition: border-color var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease), background-color var(--w-dur-fast) var(--w-ease);
 }
-.dw-event-block .dw-focus-count { color: inherit; }
+.dw-focus-count svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  color: var(--w-tomato);
+  stroke-width: 2;
+  transform: translateY(-0.5px);
+}
+.dw-focus-count svg path {
+  fill: color-mix(in srgb, var(--w-tomato) 16%, transparent);
+}
+.dw-focus-count:hover {
+  border-color: var(--w-tomato-border);
+  color: var(--w-tomato-ink);
+}
+:is(.dw-allday-chip, .dw-event-block, .dw-flex-card) .dw-focus-count {
+  background: var(--w-chip-bg);
+  border-color: var(--w-chip-border);
+}
+.dw-allday-chip-meta .dw-focus-count {
+  height: 19px;
+}
 /* Measure the space left after the time, tags and hover actions. */
 .dw-event-left:has(.dw-focus-count) { container-type: inline-size; }
 .dw-event-left:has(.dw-focus-count) .dw-event-title:not(:has(svg)) { display: block; }

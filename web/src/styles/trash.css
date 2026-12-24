@@ -1,0 +1,167 @@
+/* Trash contents and scoped action */
+.dw-trash .dw-module-body {
+  padding: 36px clamp(30px, 5vw, 96px);
+}
+.dw-trash-inner {
+  max-width: 1060px;
+  margin: auto;
+}
+.dw-trash-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+.dw-trash-nav {
+  display: flex;
+  align-items: center;
+}
+.dw-trash-heading span {
+  color: var(--w-text-3);
+  font-size: 12px;
+}
+.dw-trash-nav {
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 15px;
+}
+.dw-trash-nav .dw-capture-modes {
+  border-radius: min(9px, var(--w-radius-lg));
+  gap: 2px;
+}
+.dw-trash-nav .dw-capture-modes button {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: min(7px, var(--w-radius-md));
+  font-size: 12px;
+  gap: 6px;
+}
+.dw-trash-nav .dw-capture-modes button svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.dw-trash-nav .dw-capture-modes span {
+  font-family: var(--w-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 0 5px;
+  height: 17px;
+  border-radius: var(--w-radius-pill);
+  background: var(--w-count-pill-bg);
+  color: var(--w-text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--w-dur-med) var(--w-ease), color var(--w-dur-med) var(--w-ease);
+}
+.dw-trash-nav .dw-capture-modes button[aria-pressed="true"] span {
+  background: var(--w-accent-soft);
+  color: var(--w-accent-ink);
+}
+:root[data-style="terrazzo"] .dw-trash-nav .dw-capture-modes span {
+  border-radius: 0;
+}
+.dw-trash .dw-list-stack {
+  overflow: hidden;
+  gap: 0;
+  border: 1px solid var(--w-border);
+  border-radius: var(--w-radius-lg);
+  max-width: none;
+  background: var(--w-surface);
+}
+.dw-trash-labels,
+.dw-trash .dw-task-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18% 16% 159px;
+  align-items: center;
+  padding: 0 22px;
+  gap: 10px;
+}
+.dw-trash-labels {
+  height: 42px;
+  color: var(--w-text-3);
+  font-size: 12px;
+  background: var(--w-subtle);
+}
+.dw-trash-labels span:last-child {
+  padding-right: 4px;
+  text-align: right;
+}
+.dw-trash .dw-task-row {
+  min-height: 65px;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--w-divider-soft);
+  border-radius: 0;
+  box-shadow: none;
+}
+.dw-trash .dw-task-row:hover {
+  background: var(--w-hover);
+}
+.dw-trash-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.55;
+  min-width: 0;
+}
+.dw-trash-name svg {
+  flex: none;
+  color: var(--w-text-3);
+}
+.dw-trash-name span {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.dw-trash .deleted,
+.dw-trash .dw-trash-countdown {
+  font-size: 12.5px;
+  color: var(--w-text-2);
+}
+.dw-trash .dw-trash-countdown {
+  width: max-content;
+}
+.dw-trash .dw-trash-countdown:not(.is-danger, .is-warning) {
+  background: none;
+  padding: 0;
+  border: 0;
+}
+.dw-trash .dw-trash-countdown.is-danger {
+  color: var(--w-rose-text);
+}
+.dw-trash .dw-trash-countdown.is-warning {
+  color: var(--w-amber-text);
+}
+.dw-trash-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.dw-trash .dw-task-row {
+  cursor: default;
+}
+.dw-trash .dw-empty-state {
+  min-height: 200px;
+  font-size: 14px;
+}
+.dw-trash dialog {
+  max-width: 420px;
+}
+@media (max-width: 900px) {
+  .dw-trash .dw-module-body {
+    padding: 20px;
+  }
+  .dw-trash-labels,
+  .dw-trash .dw-task-row {
+    padding: 0 12px;
+    grid-template-columns: minmax(0, 1fr) 114px 80px 144px;
+  }
+}

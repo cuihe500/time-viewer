@@ -14,6 +14,7 @@ export interface SubtaskPointerDrag {
   x: number;
   y: number;
   moved: boolean;
+  hoverDate: string | null;
   hoverTimelineStartMin: number | null;
   hoverInvalidReason: string | null;
 }
@@ -103,6 +104,7 @@ export function useSubtaskPointerDrag(
         x: clientX,
         y: clientY,
         moved: false,
+        hoverDate: null,
         hoverTimelineStartMin: null,
         hoverInvalidReason: null,
       };
@@ -122,14 +124,13 @@ export function useSubtaskPointerDrag(
   useEffect(() => {
     if (!isActive) return;
 
-    function resolveLive(cur: SubtaskPointerDrag) {
+    function resolveLive(cur: SubtaskPointerDrag, targetDate: string) {
       const liveTask = parentsRef.current.find(
         (t) => t.id === cur.taskId && !t.deletedAt && t.mode === "flex",
       );
       const liveSubtask = liveTask?.subtasks.find((s) => s.id === cur.subtaskId);
-      const date = dateRef.current;
       const outOfRange = Boolean(
-        liveTask && (date < liveTask.dateStart || date > (liveTask.dateEnd || liveTask.dateStart)),
+        liveTask && (targetDate < liveTask.dateStart || targetDate > (liveTask.dateEnd || liveTask.dateStart)),
       );
       const invalidReason =
         !liveTask || !liveSubtask || liveSubtask.done
@@ -142,11 +143,19 @@ export function useSubtaskPointerDrag(
 
     function hitTestTimeline(clientX: number, clientY: number, cur: SubtaskPointerDrag) {
       const hits = document.elementsFromPoint(clientX, clientY);
-      const scrollEl = hits.find((el): el is HTMLElement => el.classList.contains("dw-timeline-scroll"));
-      const gridEl = hits.find((el): el is HTMLElement => el.classList.contains("dw-timeline-grid"));
+      const weekScrollEl = hits.find((el): el is HTMLElement => el.classList.contains("dw-week-scroll"));
+      const weekColEl = hits.find((el): el is HTMLElement => el.hasAttribute("data-week-col"));
+      const dayScrollEl = hits.find((el): el is HTMLElement => el.classList.contains("dw-timeline-scroll"));
+      const dayGridEl = hits.find((el): el is HTMLElement => el.classList.contains("dw-timeline-grid"));
+
+      const scrollEl = weekScrollEl && weekColEl ? weekScrollEl : dayScrollEl && dayGridEl ? dayScrollEl : null;
+      const gridEl = weekScrollEl && weekColEl ? weekColEl : dayScrollEl && dayGridEl ? dayGridEl : null;
+      const targetDate = weekColEl?.getAttribute("data-week-col") ?? dateRef.current;
+
       if (!scrollEl || !gridEl) {
         return {
           overTimeline: false,
+          date: null as string | null,
           startMin: null as number | null,
           duration: cur.duration,
           title: cur.title,
@@ -154,22 +163,24 @@ export function useSubtaskPointerDrag(
         };
       }
       const scrollRect = scrollEl.getBoundingClientRect();
-      if (clientY < scrollRect.top + 44) {
+      const stickyTopEl = weekScrollEl ? scrollEl.querySelector<HTMLElement>(".dw-week-sticky-top") : null;
+      const topEdge = stickyTopEl ? stickyTopEl.getBoundingClientRect().bottom : scrollRect.top;
+      if (clientY < topEdge + 44) {
         scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop - 12);
       } else if (clientY > scrollRect.bottom - 44) {
         scrollEl.scrollTop += 12;
       }
-      const { liveSubtask, invalidReason } = resolveLive(cur);
+      const { liveSubtask, invalidReason } = resolveLive(cur, targetDate);
       const duration = liveSubtask?.schedule?.duration ?? cur.duration;
       const title = liveSubtask?.text ?? cur.title;
       if (invalidReason) {
-        return { overTimeline: true, startMin: null, duration, title, invalidReason };
+        return { overTimeline: true, date: targetDate, startMin: null, duration, title, invalidReason };
       }
       const step = snapStepRef.current;
       const relY = clientY - gridEl.getBoundingClientRect().top;
       const lastStart = Math.floor((1440 - duration) / step) * step;
       const startMin = Math.max(0, Math.min(lastStart, snapMinutes(relY, step)));
-      return { overTimeline: true, startMin, duration, title, invalidReason: null };
+      return { overTimeline: true, date: targetDate, startMin, duration, title, invalidReason: null };
     }
 
     function clear(suppressClick = false, waitForPointerUp = false) {
@@ -198,6 +209,7 @@ export function useSubtaskPointerDrag(
         moved: true,
         title: hit.title,
         duration: hit.duration,
+        hoverDate: hit.date,
         hoverTimelineStartMin: hit.startMin,
         hoverInvalidReason: hit.invalidReason,
       };
@@ -211,15 +223,15 @@ export function useSubtaskPointerDrag(
       clear(cur.moved);
       if (!cur.moved) return;
       const hit = hitTestTimeline(e.clientX, e.clientY, cur);
-      if (!hit.overTimeline) return;
-      const { liveTask, liveSubtask, invalidReason } = resolveLive(cur);
+      if (!hit.overTimeline || !hit.date) return;
+      const { liveTask, liveSubtask, invalidReason } = resolveLive(cur, hit.date);
       const reason = hit.invalidReason ?? invalidReason;
       if (reason || !liveTask || !liveSubtask || hit.startMin === null) {
         notifyRef.current(reason ?? "该子任务目前不能安排时间");
         return;
       }
       scheduleRef.current(liveTask, liveSubtask, {
-        date: dateRef.current,
+        date: hit.date,
         startMin: hit.startMin,
         duration: hit.duration,
       });

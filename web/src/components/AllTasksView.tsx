@@ -1,7 +1,10 @@
 import { type MutableRefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { resolveTaskDotCss, TAG_COLOR_CSS, UNTAGGED_COLOR_CSS } from "../types/timeviewer";
+import { resolveTaskDotCss } from "../types/timeviewer";
 import type { Priority, ScheduleMode, Tag, Task } from "../types/timeviewer";
-import { fmtDuration, fmtMinutes, formatDateShortCn } from "../utils/dateUtils";
+import { fmtDuration, fmtMinutes, formatDateShortCn, formatRelativeTimestamp } from "../utils/dateUtils";
+import { buildHierarchicalTagSelectOptions, getTagFullPath, matchesTagFilter } from "../utils/tags";
+import { formatTaskNotePreview } from "../utils/markdownNote";
+import { isRestartTaskExpired } from "../utils/taskCancel";
 import type { AllTasksStatusTab, AllTasksViewSnapshot } from "../utils/workspaceViewState";
 import { FluentSelect } from "./FluentSelect";
 import { tip } from "./TooltipHost";
@@ -23,6 +26,7 @@ interface AllTasksViewProps {
   onToggleSubtaskDone: (task: Task, subtaskId: string) => void;
   onReorderSubtasks: (task: Task, subtasks: Task["subtasks"]) => Promise<void>;
   onQuickWeaveTask: (task: Task) => void;
+  onRestartTask: (task: Task) => Promise<boolean>;
   onStartFocus?: (target: FocusTarget) => void;
 }
 type StatusTab = AllTasksStatusTab;
@@ -45,6 +49,7 @@ export function AllTasksView({
   onOpenInspector,
   onToggleTaskDone,
   onQuickWeaveTask,
+  onRestartTask,
   onToggleSubtaskDone,
   onReorderSubtasks,
   onStartFocus,
@@ -94,37 +99,54 @@ export function AllTasksView({
   }, []);
 
   const counts = useMemo(() => {
-    const active = tasks.filter((t) => !t.done).length;
-    const pool = tasks.filter((t) => t.mode === "pool" && !t.done).length;
-    const done = tasks.filter((t) => t.done).length;
-    const overdue = tasks.filter((t) => {
+    const nonCancelled = tasks.filter((t) => !t.cancelledAt);
+    const active = nonCancelled.filter((t) => !t.done).length;
+    const pool = nonCancelled.filter((t) => t.mode === "pool" && !t.done).length;
+    const done = nonCancelled.filter((t) => t.done).length;
+    const overdue = nonCancelled.filter((t) => {
       if (t.done) return false;
       if (t.mode === "timeline") return t.date < todayDate;
       if (t.mode === "flex") return t.dateEnd < todayDate;
       return false;
     }).length;
-    return { all: tasks.length, active, pool, overdue, done };
+    const cancelled = tasks.length - nonCancelled.length;
+    return { all: nonCancelled.length, active, pool, overdue, done, cancelled };
   }, [tasks, todayDate]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tasks.filter((t) => {
-      if (tab === "active" && t.done) return false;
-      if (tab === "pool" && (t.mode !== "pool" || t.done)) return false;
-      if (tab === "done" && !t.done) return false;
-      if (tab === "overdue") {
-        if (t.done) return false;
-        const isOverdue =
-          (t.mode === "timeline" && t.date < todayDate) || (t.mode === "flex" && t.dateEnd < todayDate);
-        if (!isOverdue) return false;
+      const isCancelled = Boolean(t.cancelledAt);
+      if (tab === "cancelled") {
+        if (!isCancelled) return false;
+      } else {
+        if (isCancelled) return false;
+        if (tab === "active" && t.done) return false;
+        if (tab === "pool" && (t.mode !== "pool" || t.done)) return false;
+        if (tab === "done" && !t.done) return false;
+        if (tab === "overdue") {
+          if (t.done) return false;
+          const isOverdue =
+            (t.mode === "timeline" && t.date < todayDate) || (t.mode === "flex" && t.dateEnd < todayDate);
+          if (!isOverdue) return false;
+        }
       }
-      if (effectiveTagFilter !== "all" && t.tagId !== effectiveTagFilter) return false;
+      if (!matchesTagFilter(tags, t.tagId, effectiveTagFilter)) return false;
       if (prioFilter !== "all" && t.priority !== prioFilter) return false;
       if (modeFilter !== "all" && t.mode !== modeFilter) return false;
-      if (q && !(t.title.toLowerCase().includes(q) || t.note.toLowerCase().includes(q))) return false;
+      if (
+        q &&
+        !(
+          t.title.toLowerCase().includes(q) ||
+          t.note.toLowerCase().includes(q) ||
+          formatTaskNotePreview(t.note).toLowerCase().includes(q)
+        )
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [tasks, tab, search, effectiveTagFilter, prioFilter, modeFilter, todayDate]);
+  }, [tasks, tags, tab, search, effectiveTagFilter, prioFilter, modeFilter, todayDate]);
 
   return (
     <main className="dw-module" aria-label="全部任务管理">
@@ -148,6 +170,7 @@ export function AllTasksView({
                 ["pool", "待安排", counts.pool],
                 ["overdue", "逾期", counts.overdue],
                 ["done", "已完成", counts.done],
+                ["cancelled", "已取消", counts.cancelled],
               ] as [StatusTab, string, number][]
             ).map(([k, label, count]) => (
               <button
@@ -193,15 +216,12 @@ export function AllTasksView({
               style={{ width: 128 }}
               value={effectiveTagFilter}
               onChange={setTagFilter}
-              options={[
-                { value: "all", label: "全部标签" },
-                ...tags.map((tg) => ({
-                  value: tg.id,
-                  label: tg.name,
-                  dotColor: TAG_COLOR_CSS[tg.color] ?? TAG_COLOR_CSS.blue,
-                })),
-                { value: "", label: "无标签", dotColor: UNTAGGED_COLOR_CSS },
-              ]}
+              options={buildHierarchicalTagSelectOptions(tags, {
+                includeAll: true,
+                allLabel: "全部标签",
+                includeUntagged: true,
+                untaggedLabel: "无标签",
+              })}
             />
 
             <FluentSelect<"all" | Priority>
@@ -242,8 +262,7 @@ export function AllTasksView({
             {(tab !== "all" || search || effectiveTagFilter !== "all" || prioFilter !== "all" || modeFilter !== "all") && (
               <button
                 type="button"
-                className="dw-btn-ghost"
-                style={{ height: 28, padding: "0 12px" }}
+                className="dw-btn-ghost dw-btn-sm"
                 onClick={() => {
                   setTab("all");
                   setSearch("");
@@ -260,10 +279,15 @@ export function AllTasksView({
           <div className="dw-list-stack">
             {filtered.map((t) => {
               const tg = tagMap.get(t.tagId);
+              const isCancelled = Boolean(t.cancelledAt);
               const isOverdue =
+                !isCancelled &&
                 !t.done &&
                 ((t.mode === "timeline" && t.date < todayDate) ||
                   (t.mode === "flex" && t.dateEnd < todayDate));
+              const restartTip = isRestartTaskExpired(t, todayDate)
+                ? "原排期已过，重启后将放入待安排"
+                : "恢复为进行中并保留原安排";
               return (
                 <div
                   key={t.id}
@@ -276,30 +300,41 @@ export function AllTasksView({
                       onOpenInspector(t.id);
                     }
                   }}
-                  className={`dw-task-row${selectedTaskId === t.id ? " is-selected" : ""}`}
+                  className={`dw-task-row${selectedTaskId === t.id ? " is-selected" : ""}${isCancelled ? " is-cancelled" : ""}`}
                 >
                   <div className="dw-task-row-left">
-                    <input
-                      type="checkbox"
-                      className="dw-checkbox"
-                      checked={t.done}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={() => onToggleTaskDone(t)}
-                    />
+                    {isCancelled ? (
+                      <span className="dw-task-cancelled-mark" aria-hidden="true" title="已取消">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                          <path strokeLinecap="round" d="M6 6l12 12M18 6L6 18" />
+                        </svg>
+                      </span>
+                    ) : (
+                      <input
+                        type="checkbox"
+                        className="dw-checkbox"
+                        checked={t.done}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => onToggleTaskDone(t)}
+                      />
+                    )}
                     <div style={{ minWidth: 0 }}>
-                      <div className={`dw-task-row-title${t.done ? " is-done" : ""}`}>{t.title}</div>
+                      <div className={`dw-task-row-title${t.done ? " is-done" : ""}${isCancelled ? " is-cancelled" : ""}`}>{t.title}</div>
                       <div className="dw-task-row-meta">
                         <span className="dw-pool-tag-inline">
                           <span
                             className="dw-section-dot"
                             style={{ background: resolveTaskDotCss(tg) }}
                           />
-                          {tg ? tg.name : "无标签"}
+                          {tg ? getTagFullPath(tags, tg) : "无标签"}
                         </span>
                         <span className="dw-badge-subtle">{MODE_LABELS[t.mode]}</span>
+                        {isCancelled && <span className="dw-badge-cancelled">已取消</span>}
                         <FocusCount taskId={t.id} />
                         {isOverdue && <span className="dw-badge-overdue">逾期</span>}
-                        {t.mode === "timeline" ? (
+                        {isCancelled && t.cancelledAt ? (
+                          <span className="tabular-nums">取消于 {formatRelativeTimestamp(t.cancelledAt, todayDate)}</span>
+                        ) : t.mode === "timeline" ? (
                           <span
                             className="font-mono tabular-nums"
                             style={isOverdue ? { color: "var(--w-rose-text)", fontWeight: 500 } : undefined}
@@ -318,7 +353,7 @@ export function AllTasksView({
                           <span className="font-mono tabular-nums">预计 {fmtDuration(t.duration)}</span>
                         )}
                       </div>
-                      {t.mode === "flex" && (
+                      {!isCancelled && t.mode === "flex" && (
                         <AllTaskSubtasks task={t} onToggleSubtaskDone={onToggleSubtaskDone} onReorderSubtasks={onReorderSubtasks} />
                       )}
                     </div>
@@ -327,37 +362,53 @@ export function AllTasksView({
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                     {t.priority === "P1" && <span className="dw-badge-p1">P1</span>}
                     {t.priority === "P2" && <span className="dw-badge-p2">P2</span>}
-                    {onStartFocus && !t.done && (
+                    {isCancelled ? (
                       <button
                         type="button"
-                        className="dw-task-row-pomo"
-                        aria-label={`开始专注：${t.title}`}
+                        className="dw-btn-ghost dw-btn-sm"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onStartFocus({
-                            taskId: t.id,
-                            title: t.title,
-                            meta: t.mode === "timeline" ? `${fmtMinutes(t.startMin)}–${fmtMinutes(t.startMin + t.duration)}` : "全天",
-                          });
+                          void onRestartTask(t);
                         }}
-                        {...tip("开始番茄专注", { side: "top" })}
+                        {...tip(restartTip, { side: "left" })}
                       >
-                        <FocusIcon name="tomato" />
+                        重启任务
                       </button>
-                    )}
-                    {t.mode === "pool" && !t.done && (
-                      <button
-                        type="button"
-                        className="dw-weave-btn"
-                        style={{ height: 28, padding: "0 10px" }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onQuickWeaveTask(t);
-                        }}
-                        {...tip(`排入 ${formatDateShortCn(selectedDate)} 空闲时段`, { side: "left" })}
-                      >
-                        排入 {formatDateShortCn(selectedDate)}
-                      </button>
+                    ) : (
+                      <>
+                        {onStartFocus && !t.done && (
+                          <button
+                            type="button"
+                            className="dw-task-row-pomo"
+                            aria-label={`开始专注：${t.title}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onStartFocus({
+                                taskId: t.id,
+                                title: t.title,
+                                meta: t.mode === "timeline" ? `${fmtMinutes(t.startMin)}–${fmtMinutes(t.startMin + t.duration)}` : "全天",
+                              });
+                            }}
+                            {...tip("开始番茄专注", { side: "top" })}
+                          >
+                            <FocusIcon name="tomato" />
+                          </button>
+                        )}
+                        {t.mode === "pool" && !t.done && (
+                          <button
+                            type="button"
+                            className="dw-weave-btn"
+                            style={{ height: 28, padding: "0 10px" }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onQuickWeaveTask(t);
+                            }}
+                            {...tip(`排入 ${formatDateShortCn(selectedDate)} 空闲时段`, { side: "left" })}
+                          >
+                            排入 {formatDateShortCn(selectedDate)}
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>

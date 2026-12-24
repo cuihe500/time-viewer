@@ -1,5 +1,7 @@
 import type { Priority, RecurringOccurrence, Tag, Task } from "../types/timeviewer.ts";
 import { resolveTaskDotCss, UNTAGGED_COLOR_CSS } from "../types/timeviewer.ts";
+import { formatTaskNotePreview } from "./markdownNote.ts";
+import { getTopLevelTags, matchesTagFilter, resolveRootTagId } from "./tags.ts";
 
 function parseDateParts(dateStr: string): { year: number; month: number; day: number } {
   const [y, m, d] = dateStr.split("-").map(Number);
@@ -441,7 +443,7 @@ export function collectBoardItems(
   const items: BoardItem[] = [];
 
   for (const task of tasks) {
-    if (task.deletedAt || task.mode === "pool") continue;
+    if (task.deletedAt || task.cancelledAt || task.mode === "pool") continue;
     if (task.mode === "timeline") {
       if (task.date < from || task.date > to) continue;
       items.push({
@@ -520,12 +522,13 @@ export function collectScheduledSubtasks(
   from: string,
   to: string,
   filter: Pick<BoardFilterState, "tag" | "prio" | "type">,
+  tags: Tag[] = [],
 ): BoardSubtaskBlock[] {
   const blocks: BoardSubtaskBlock[] = [];
   for (const task of tasks) {
-    if (task.deletedAt || task.mode === "pool") continue;
+    if (task.deletedAt || task.cancelledAt || task.mode === "pool") continue;
     if (filter.type !== "all" && task.mode !== filter.type) continue;
-    if (filter.tag !== "all" && task.tagId !== filter.tag) continue;
+    if (!matchesTagFilter(tags, task.tagId, filter.tag)) continue;
     if (filter.prio !== "all") {
       if (filter.prio === "none" && task.priority !== "") continue;
       if (filter.prio !== "none" && task.priority !== filter.prio) continue;
@@ -558,13 +561,14 @@ export function collectReviewSubtasks(
   from: string,
   to: string,
   filter: Pick<BoardFilterState, "tag" | "prio" | "type" | "status">,
+  tags: Tag[] = [],
 ): BoardSubtaskBlock[] {
   if (filter.type === "recurring") return [];
   const blocks: BoardSubtaskBlock[] = [];
   for (const task of tasks) {
-    if (task.deletedAt || task.mode === "pool") continue;
+    if (task.deletedAt || task.cancelledAt || task.mode === "pool") continue;
     if (filter.type !== "all" && task.mode !== filter.type) continue;
-    if (filter.tag !== "all" && task.tagId !== filter.tag) continue;
+    if (!matchesTagFilter(tags, task.tagId, filter.tag)) continue;
     if (filter.prio !== "all") {
       if (filter.prio === "none" && task.priority !== "") continue;
       if (filter.prio !== "none" && task.priority !== filter.prio) continue;
@@ -616,10 +620,11 @@ export function filterBoardItems(
   filter: BoardFilterState,
   todayDate: string,
   applyListFilters = false,
+  tags: Tag[] = [],
 ): BoardItem[] {
   const q = applyListFilters ? (filter.search ?? "").trim().toLowerCase() : "";
   return items.filter((item) => {
-    if (filter.tag !== "all" && item.tagId !== filter.tag) return false;
+    if (!matchesTagFilter(tags, item.tagId, filter.tag)) return false;
     if (filter.prio !== "all") {
       if (filter.prio === "none" && item.priority !== "") return false;
       if (filter.prio !== "none" && item.priority !== filter.prio) return false;
@@ -640,7 +645,16 @@ export function filterBoardItems(
         if (filter.focus.hour < startH || filter.focus.hour > endH) return false;
       }
     }
-    if (q && !(item.title.toLowerCase().includes(q) || item.note.toLowerCase().includes(q))) return false;
+    if (
+      q &&
+      !(
+        item.title.toLowerCase().includes(q) ||
+        item.note.toLowerCase().includes(q) ||
+        formatTaskNotePreview(item.note).toLowerCase().includes(q)
+      )
+    ) {
+      return false;
+    }
     return true;
   });
 }
@@ -982,7 +996,8 @@ export function buildCurveBuckets(
   tags: Tag[],
 ): CurveBucket[] {
   const buckets: CurveBucket[] = [];
-  const tagIds = [...tags.map((t) => t.id), ""];
+  const topTags = getTopLevelTags(tags);
+  const tagIds = [...topTags.map((t) => t.id), ""];
 
   if (range === "year") {
     const year = parseDateParts(bounds.from).year;
@@ -1045,7 +1060,6 @@ export function buildCurveBuckets(
     }
   }
 
-  const knownTagIds = new Set(tags.map((t) => t.id));
   for (const b of buckets) {
     if (b.from > bounds.effectiveTo) {
       b.planned = 0;
@@ -1061,7 +1075,7 @@ export function buildCurveBuckets(
     b.rate = b.planned ? Math.round((b.completed / b.planned) * 100) : 0;
     for (const id of tagIds) b.byTag[id] = 0;
     for (const it of sub) {
-      const key = knownTagIds.has(it.tagId) ? it.tagId : "";
+      const key = resolveRootTagId(tags, it.tagId);
       b.byTag[key] = (b.byTag[key] ?? 0) + 1;
     }
   }
@@ -1499,16 +1513,16 @@ export function buildInsightsTitlesText(
 }
 
 export function buildTagBreakdown(items: BoardItem[], tags: Tag[]): TagBreakdownRow[] {
-  const knownTagIds = new Set(tags.map((t) => t.id));
+  const topTags = getTopLevelTags(tags);
   const counts = new Map<string, number>();
-  for (const tg of tags) counts.set(tg.id, 0);
+  for (const tg of topTags) counts.set(tg.id, 0);
   counts.set("", 0);
   for (const it of items) {
-    const key = knownTagIds.has(it.tagId) ? it.tagId : "";
+    const key = resolveRootTagId(tags, it.tagId);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   const sum = items.length || 1;
-  const rows: TagBreakdownRow[] = tags.map((tg) => {
+  const rows: TagBreakdownRow[] = topTags.map((tg) => {
     const count = counts.get(tg.id) ?? 0;
     return {
       id: tg.id,

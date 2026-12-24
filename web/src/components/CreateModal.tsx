@@ -1,13 +1,22 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { applyTimeWheelSelection } from "../time-range-control";
-import { DEFAULT_DURATION_ALL_DAY, resolveTimedDuration, TAG_COLOR_CSS, UNTAGGED_COLOR_CSS } from "../types/timeviewer";
+import { DEFAULT_DURATION_ALL_DAY, resolveTimedDuration } from "../types/timeviewer";
 import type { Draft, DraftInput, Priority, ScheduleMode, Tag, TaskInput } from "../types/timeviewer";
 import { fmtDuration, fmtMinutes, parseTimeToMinutes } from "../utils/dateUtils";
+import { buildHierarchicalTagSelectOptions } from "../utils/tags";
 import { useSaveAttempt } from "../utils/useSaveAttempt";
 import { FluentDatePicker } from "./FluentDatePicker";
 import { FluentSelect } from "./FluentSelect";
 import { FluentTimeField } from "./FluentTimeField";
+import { MarkdownNoteField } from "./MarkdownNoteEditor";
 import { tip } from "./TooltipHost";
+
+export interface CreateTaskSeed {
+  title?: string;
+  note?: string;
+  tagId?: string;
+  date?: string;
+}
 
 interface CreateModalProps {
   selectedDate: string;
@@ -16,12 +25,13 @@ interface CreateModalProps {
   tags: Tag[];
   drafts: Draft[];
   initialDraft: Draft | null;
+  initialSeed?: CreateTaskSeed | null;
   onClose: () => void;
   onSubmitTask: (input: TaskInput, fromDraftId: string | null) => Promise<boolean>;
   onSaveDraft: (input: DraftInput) => Promise<boolean>;
   onPickDraft: (draft: Draft) => void;
   onResetBlank?: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, isError?: boolean) => void;
 }
 
 export function CreateModal({
@@ -31,6 +41,7 @@ export function CreateModal({
   tags,
   drafts,
   initialDraft,
+  initialSeed = null,
   onClose,
   onSubmitTask,
   onSaveDraft,
@@ -39,12 +50,12 @@ export function CreateModal({
   onNotify,
 }: CreateModalProps) {
   const [draftId, setDraftId] = useState<string>(initialDraft?.id ?? "");
-  const [title, setTitle] = useState(initialDraft?.title ?? "");
-  const [note, setNote] = useState(initialDraft?.note ?? "");
+  const [title, setTitle] = useState(initialDraft?.title ?? initialSeed?.title ?? "");
+  const [note, setNote] = useState(initialDraft?.note ?? initialSeed?.note ?? "");
   const [mode, setMode] = useState<ScheduleMode>(
     initialDraft?.mode ?? (defaultDuration === DEFAULT_DURATION_ALL_DAY ? "flex" : "pool"),
   );
-  const [tagId, setTagId] = useState(initialDraft?.tagId ?? "");
+  const [tagId, setTagId] = useState(initialDraft?.tagId ?? initialSeed?.tagId ?? "");
   const [priority, setPriority] = useState<Priority>(initialDraft?.priority ?? "");
   const [duration, setDuration] = useState<number>(
     initialDraft?.duration ?? resolveTimedDuration(defaultDuration),
@@ -52,8 +63,12 @@ export function CreateModal({
   const [startStr, setStartStr] = useState<string>(
     initialDraft ? fmtMinutes(initialDraft.startMin) : "15:00",
   );
-  const [dateStart, setDateStart] = useState<string>(initialDraft?.dateStart || selectedDate);
-  const [dateEnd, setDateEnd] = useState<string>(initialDraft?.dateEnd || selectedDate);
+  const [dateStart, setDateStart] = useState<string>(
+    initialDraft?.dateStart || initialSeed?.date || selectedDate,
+  );
+  const [dateEnd, setDateEnd] = useState<string>(
+    initialDraft?.dateEnd || initialSeed?.date || selectedDate,
+  );
   const [draftListOpen, setDraftListOpen] = useState(false);
   const { pending, saving, save } = useSaveAttempt();
   const titleRef = useRef<HTMLInputElement>(null);
@@ -63,17 +78,17 @@ export function CreateModal({
     [draftId, drafts],
   );
   const isEditingDraft = Boolean(activeDraft);
+  const isFromNote = Boolean(initialSeed && !isEditingDraft);
+  const effectiveAutoDraft = autoDraft && !isFromNote;
   const otherDraftCount = isEditingDraft ? Math.max(0, drafts.length - 1) : drafts.length;
 
   const tagOptions = useMemo(
-    () => [
-      { value: "", label: "无标签（默认）", dotColor: UNTAGGED_COLOR_CSS },
-      ...tags.map((tg) => ({
-        value: tg.id,
-        label: tg.name,
-        dotColor: TAG_COLOR_CSS[tg.color] ?? TAG_COLOR_CSS.blue,
-      })),
-    ],
+    () =>
+      buildHierarchicalTagSelectOptions(tags, {
+        includeUntagged: true,
+        untaggedLabel: "无标签（默认）",
+        untaggedFirst: true,
+      }),
     [tags],
   );
 
@@ -92,7 +107,7 @@ export function CreateModal({
     titleInput.focus();
 
     function trapTab(e: KeyboardEvent) {
-      if (e.key !== "Tab" || e.defaultPrevented) return;
+      if (e.key !== "Tab" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
       const stops = [...modal.querySelectorAll<HTMLElement>("button, input, textarea, select, a[href], [tabindex]")]
         .filter((el) => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0);
       const first = stops[0];
@@ -116,9 +131,9 @@ export function CreateModal({
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || document.querySelector("dialog[open]")) return;
       e.preventDefault();
-      if (!e.repeat) void handleDismiss(autoDraft);
+      if (!e.repeat) void handleDismiss(effectiveAutoDraft);
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -229,7 +244,7 @@ export function CreateModal({
     <div
       className="dw-modal-backdrop"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) handleDismiss(autoDraft);
+        if (e.target === e.currentTarget) handleDismiss(effectiveAutoDraft);
       }}
     >
       <div
@@ -243,17 +258,21 @@ export function CreateModal({
         <div className="dw-modal-header">
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <span id="dw-create-modal-title" className="dw-modal-title">
-              新建任务
+              {isFromNote ? "转为待办任务" : "新建任务"}
             </span>
             <span style={{ fontSize: 12, color: "var(--w-text-3)" }}>
-              {autoDraft ? "关闭时自动存草稿" : "关闭时不存草稿"}
+              {isFromNote
+                ? "来自便签 · 关闭不存草稿"
+                : autoDraft
+                  ? "关闭时自动存草稿"
+                  : "关闭时不存草稿"}
             </span>
           </div>
           <button
             type="button"
             className="dw-drawer-close"
             disabled={saving}
-            onClick={() => handleDismiss(autoDraft)}
+            onClick={() => handleDismiss(effectiveAutoDraft)}
             aria-label="关闭弹窗"
             {...tip("关闭弹窗", { shortcut: "Esc", side: "left" })}
           >
@@ -264,7 +283,7 @@ export function CreateModal({
         </div>
 
         {/* Draft Recovery / Active Restored Draft Banner */}
-        {drafts.length > 0 && (
+        {drafts.length > 0 && !isFromNote && (
           <div className={`dw-modal-draft-banner${isEditingDraft ? " is-restored" : ""}`}>
             <div className="dw-modal-draft-row">
               <span>
@@ -375,13 +394,17 @@ export function CreateModal({
               placeholder="准备做什么？（标题）"
             />
 
-            <textarea
-              rows={2}
-              className="dw-textarea"
-              style={{ width: "100%", padding: 10, resize: "none" }}
+            <MarkdownNoteField
               value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="补充描述或参考链接"
+              onChange={setNote}
+              readOnly={saving}
+              defaultMode="wysiwyg"
+              resetKey={draftId || "new"}
+              fixedHeight={120}
+              compact
+              placeholder="补充说明、清单或链接，支持 Markdown 与 / 插入格式…"
+              expandTitle={`新建任务备注${title.trim() ? ` · ${title.trim()}` : ""}`}
+              onNotify={onNotify}
             />
 
             <div className="dw-grid-2">
@@ -565,17 +588,20 @@ export function CreateModal({
             )}
 
             <div className="dw-modal-footer">
-              <button type="button" className="dw-btn-ghost" onClick={() => handleDismiss(true)}>
-                {isEditingDraft ? "更新草稿" : "暂存草稿"}
-              </button>
+              {isFromNote ? (
+                <span style={{ fontSize: 12, color: "var(--w-text-3)" }}>原便签内容会保留</span>
+              ) : (
+                <button type="button" className="dw-btn-ghost" onClick={() => handleDismiss(true)}>
+                  {isEditingDraft ? "更新草稿" : "暂存草稿"}
+                </button>
+              )}
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <button
                   type="button"
-                  className="dw-btn-ghost"
-                  style={{ border: "none", background: "transparent" }}
+                  className="dw-btn-text-muted dw-btn-md"
                   onClick={() => handleDismiss(false)}
                 >
-                  放弃
+                  {isFromNote ? "取消" : "放弃"}
                 </button>
                 <button type="submit" className="dw-btn-primary" disabled={saving}>
                   {saving ? "保存中…" : mode === "timeline" ? "创建并安排" : "确认创建"}

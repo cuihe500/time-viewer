@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AllTasksView } from "./components/AllTasksView";
-import { CreateModal } from "./components/CreateModal";
+import { CreateModal, type CreateTaskSeed } from "./components/CreateModal";
 import { DayTimeline } from "./components/DayTimeline";
 import { scheduledChildId } from "./components/ScheduledSubtaskBlock";
 import type { PendingOccReschedule } from "./components/DayTimeline";
@@ -10,9 +10,12 @@ import { InsightsBoardView } from "./components/InsightsBoardView";
 import type { InsightsNotifyAction } from "./components/InsightsBoardView";
 import { hasTaskChanges, InspectorDrawer } from "./components/InspectorDrawer";
 import { MonthView } from "./components/MonthView";
+import { WeekView } from "./components/WeekView";
+import { NotesView } from "./components/NotesView";
 import { RecurringView } from "./components/RecurringView";
 import { SettingsView } from "./components/SettingsView";
 import { TitleBar } from "./components/TitleBar";
+import { TopQuickCapture } from "./components/TopQuickCapture";
 import { PomodoroTitleBarWidget } from "./components/PomodoroTitleBarWidget";
 import { WebPomodoroPanel } from "./components/WebPomodoroPanel";
 import { FocusProvider } from "./components/FocusHistory";
@@ -23,30 +26,45 @@ import { useSubtaskPointerDrag } from "./components/useTimelineSubtaskDrop";
 import { WorkbenchLeftPanel } from "./components/WorkbenchLeftPanel";
 import { useHolidayCalendarSync } from "./holiday-calendar-sync";
 import {
+  appendNote,
   archiveRecurringRule,
+  cancelTask,
+  createNote,
+  createNoteGroup,
   createRecurringRule,
   createTag,
   createTask,
   deleteDraft,
+  deleteNoteGroup,
   deleteTag,
   emptyTrash,
-  updateTag,
   getWorkspaceSnapshot,
   listRecurringOccurrencesRange,
+  moveNoteToGroup,
   onWorkspaceRestored,
   postponeRecurringOccurrence,
+  purgeNote,
   purgeTask,
+  reorderNoteGroups,
   rescheduleRecurringOccurrence,
+  restartTask,
+  restoreNote,
   restoreRecurringRule,
   restoreTask,
   setAppWindowTitle,
   setRecurringOccurrenceState,
   setRecurringOccurrenceSubtaskDone,
   setUiSetting,
+  softDeleteNote,
   softDeleteTask,
   toggleRecurringRule,
+  undoCancelTask,
   undoPostponeRecurringOccurrence,
+  undoRestartTask,
+  updateNote,
+  updateNoteGroup,
   updateRecurringRule,
+  updateTag,
   updateTask,
   updateTaskSchedules,
   setSubtaskDone,
@@ -61,6 +79,9 @@ import type {
   CalendarView,
   Draft,
   DraftInput,
+  Note,
+  NoteGroup,
+  NoteInput,
   Priority,
   RecurringOccurrence,
   RecurringRule,
@@ -72,6 +93,7 @@ import type {
   SubtaskSchedule,
   Task,
   TaskInput,
+  TrashKind,
 } from "./types/timeviewer";
 import {
   buildMonthGrid,
@@ -82,8 +104,11 @@ import {
   shiftDate,
 } from "./utils/dateUtils";
 import { parseQuickCapture } from "./utils/quickCapture";
+import { getNoteDisplayTitle } from "./utils/markdownNote";
 import { isShortcutRecorderTarget, matchesNewTaskShortcut } from "./utils/newTaskShortcut";
 import { isMultiDay, overdueTasksOn, planOverdue, scheduleState, todayOccupancy, type OverdueAction, type TaskScheduleChange } from "./utils/overdueRollover";
+import { applyParentDoneToSubtasks, computeChangedSubtaskDoneIds } from "./utils/subtaskSchedule";
+import { getTaskCancelBlockReason, isRestartTaskExpired } from "./utils/taskCancel";
 import {
   applyDocumentTheme,
   applyDocumentThemeStyle,
@@ -104,24 +129,27 @@ import type {
   AllTasksViewSnapshot,
   InsightsViewSnapshot,
   LeavingViewSnapshot,
+  NotesViewSnapshot,
   RecurringViewSnapshot,
-  ScrollOnlyViewSnapshot,
+  TrashViewSnapshot,
   SettingsViewSnapshot,
   WorkbenchLeftPanelSnapshot,
   WorkspaceLocationChange,
 } from "./utils/workspaceViewState";
 
-function changedSubtaskDoneIds(original: Task | undefined, draft: Task): string[] {
-  if (!original) return [];
-  const previous = new Map(original.subtasks.map((subtask) => [subtask.id, subtask.done]));
-  return draft.subtasks.filter((subtask) => previous.has(subtask.id) && previous.get(subtask.id) !== subtask.done).map((subtask) => subtask.id);
-}
-
 function mergeSubtaskFacts(draft: Task, saved: Task): Task {
   const facts = new Map(saved.subtasks.map((subtask) => [subtask.id, subtask]));
   return { ...draft, subtasks: draft.subtasks.map((subtask) => {
     const fresh = facts.get(subtask.id);
-    return fresh ? { ...subtask, done: fresh.done, completedAt: fresh.completedAt, schedule: fresh.schedule } : subtask;
+    return fresh
+      ? {
+          ...subtask,
+          done: fresh.done,
+          completedAt: fresh.completedAt,
+          schedule: fresh.schedule,
+          autoCompletedByParent: fresh.autoCompletedByParent,
+        }
+      : subtask;
   }) };
 }
 
@@ -138,7 +166,12 @@ function toTaskInput(task: Task, changedDoneIds: string[] = [], clearConflicting
     duration: task.duration,
     dateStart: task.dateStart,
     dateEnd: task.dateEnd,
-    subtasks: task.subtasks.map((s) => ({ id: s.id, text: s.text, done: s.done })),
+    subtasks: task.subtasks.map((s) => ({
+      id: s.id,
+      text: s.text,
+      done: s.done,
+      autoCompletedByParent: Boolean(s.autoCompletedByParent),
+    })),
     changedSubtaskDoneIds: changedDoneIds,
     clearConflictingSubtaskSchedules,
   };
@@ -151,7 +184,9 @@ interface PoolPointerDrag {
   x: number;
   y: number;
   moved: boolean;
+  hoverTimelineDate: string | null;
   hoverTimelineStartMin: number | null;
+  hoverAllDayDate: string | null;
   hoverMiniDate: string | null;
   hoverMonthDate: string | null;
 }
@@ -164,7 +199,7 @@ type InspectorLeaveAction =
   | { kind: "close" }
   | { kind: "switchTask"; taskId: string; date?: string }
   | { kind: "openDrafts" }
-  | { kind: "switchModule"; module: AppModule }
+  | { kind: "switchModule"; module: AppModule; noteId?: string }
   | { kind: "stepHistory"; step: HistoryStep }
   | { kind: "inspectRule"; ruleId: string };
 
@@ -180,24 +215,28 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
   const [clock, setClock] = useState(() => shanghaiNowParts());
   const [navigation, setNavigation] = useState(() => createInitialNavigationState(clock.date));
   const dayScrollGetterRef = useRef<(() => number) | null>(null);
+  const weekScrollGetterRef = useRef<(() => number) | null>(null);
   const monthScrollGetterRef = useRef<(() => number) | null>(null);
   const workbenchLeftSnapshotGetterRef = useRef<(() => WorkbenchLeftPanelSnapshot) | null>(null);
   const tasksSnapshotGetterRef = useRef<(() => AllTasksViewSnapshot) | null>(null);
   const insightsSnapshotGetterRef = useRef<(() => InsightsViewSnapshot) | null>(null);
+  const notesSnapshotGetterRef = useRef<(() => NotesViewSnapshot) | null>(null);
   const recurringSnapshotGetterRef = useRef<(() => RecurringViewSnapshot) | null>(null);
-  const trashSnapshotGetterRef = useRef<(() => ScrollOnlyViewSnapshot) | null>(null);
+  const trashSnapshotGetterRef = useRef<(() => TrashViewSnapshot) | null>(null);
   const settingsSnapshotGetterRef = useRef<(() => SettingsViewSnapshot) | null>(null);
   const currentLocation = navigation.entries[navigation.index];
   const { activeModule, calendarView, selectedDate } = currentLocation;
   const captureLeavingSnapshot = useCallback((): LeavingViewSnapshot | null => {
     const dayScroll = dayScrollGetterRef.current?.();
+    const weekScroll = weekScrollGetterRef.current?.();
     const monthScroll = monthScrollGetterRef.current?.();
     const leftPanel = workbenchLeftSnapshotGetterRef.current?.();
-    if (dayScroll !== undefined || monthScroll !== undefined || leftPanel !== undefined) {
+    if (dayScroll !== undefined || weekScroll !== undefined || monthScroll !== undefined || leftPanel !== undefined) {
       return {
         module: "workbench",
         snapshot: {
           ...(dayScroll !== undefined ? { dayScrollTop: dayScroll } : {}),
+          ...(weekScroll !== undefined ? { weekScrollTop: weekScroll } : {}),
           ...(monthScroll !== undefined ? { monthScrollTop: monthScroll } : {}),
           ...(leftPanel !== undefined ? { leftPanel } : {}),
         },
@@ -207,6 +246,8 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
     if (tasksSnap) return { module: "tasks", snapshot: tasksSnap };
     const insightsSnap = insightsSnapshotGetterRef.current?.();
     if (insightsSnap) return { module: "insights", snapshot: insightsSnap };
+    const notesSnap = notesSnapshotGetterRef.current?.();
+    if (notesSnap) return { module: "notes", snapshot: notesSnap };
     const recurringSnap = recurringSnapshotGetterRef.current?.();
     if (recurringSnap) return { module: "recurring", snapshot: recurringSnap };
     const trashSnap = trashSnapshotGetterRef.current?.();
@@ -230,6 +271,9 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
   latestTasks.current = tasks;
   const [trash, setTrash] = useState<Task[]>([]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [noteGroups, setNoteGroups] = useState<NoteGroup[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [trashedNotes, setTrashedNotes] = useState<Note[]>([]);
   const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
   const [archivedRecurringRules, setArchivedRecurringRules] = useState<RecurringRule[]>([]);
   const [occurrenceResult, setOccurrenceResult] = useState<{
@@ -245,6 +289,10 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
   const settingsVersion = useRef(0);
   const [loaded, setLoaded] = useState(false);
   const [quickText, setQuickText] = useState("");
+  const [hasQuickNote, setHasQuickNote] = useState(false);
+  const [revealNoteId, setRevealNoteId] = useState<string | null>(null);
+  const noteFlushRef = useRef<(() => Promise<boolean>) | null>(null);
+  const [appendingNote, setAppendingNote] = useState(false);
 
   const systemPrefersDark = useSystemPrefersDark();
   const resolvedTheme = useMemo(
@@ -267,6 +315,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [modalDraft, setModalDraft] = useState<Draft | null>(null);
+  const [modalSeed, setModalSeed] = useState<CreateTaskSeed | null>(null);
   const [poolDrag, setPoolDrag] = useState<PoolPointerDrag | null>(null);
   const poolDragRef = useRef<PoolPointerDrag | null>(null);
   poolDragRef.current = poolDrag;
@@ -339,6 +388,9 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
       setTasks(snap.tasks);
       setTrash(snap.trash);
       setDrafts(snap.drafts);
+      setNoteGroups(snap.noteGroups ?? []);
+      setNotes(snap.notes ?? []);
+      setTrashedNotes(snap.trashedNotes ?? []);
       setRecurringRules(snap.recurringRules);
       setArchivedRecurringRules(snap.archivedRecurringRules ?? []);
       if (readVersion === settingsVersion.current) setSettings(parseSettingsMap(snap.settings));
@@ -448,6 +500,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
       setSelectedTaskId(null);
       setDraftsOpen(false);
       if (action.kind === "switchModule") {
+        if (action.noteId) setRevealNoteId(action.noteId);
         navigate({ activeModule: action.module });
       } else if (action.kind === "inspectRule") {
         setFocusRuleId(action.ruleId);
@@ -524,6 +577,15 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         : tasks,
     [tasks, inspectorPreview, selectedTaskId],
   );
+  const activeDisplayedTasks = useMemo(
+    () => displayedTasks.filter((t) => !t.cancelledAt),
+    [displayedTasks],
+  );
+  const activeTasksCount = useMemo(
+    () => tasks.filter((t) => !t.cancelledAt).length,
+    [tasks],
+  );
+  const activeFocusTaskId = pomo && pomo.status !== "idle" ? pomo.boundTaskId : null;
 
   // ---- Task Mutations ----
 
@@ -553,6 +615,45 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
     if (!before.length || before.some((task) => postponingTaskIds.current.has(task.id))) return;
     if (isInspectorDirty && before.some((task) => task.id === selectedTaskId)) {
       showToast("请先保存或放弃任务详情中的修改", true);
+      return;
+    }
+    if (action === "cancel") {
+      const target = before[0];
+      const blockReason = getTaskCancelBlockReason(target, activeFocusTaskId);
+      if (blockReason) {
+        showToast(blockReason, true);
+        return;
+      }
+      const lockCancel = (busy: boolean) => {
+        overduePending.current = busy;
+        setOverdueBusy(busy);
+        if (busy) postponingTaskIds.current.add(target.id);
+        else postponingTaskIds.current.delete(target.id);
+      };
+      lockCancel(true);
+      try {
+        const cancelled = await cancelTask(target.id);
+        setTasks((prev) => prev.map((t) => (t.id === cancelled.id ? cancelled : t)));
+        if (selectedTaskId === cancelled.id) {
+          setSelectedTaskId(null);
+          setInspectorPreview(null);
+        }
+        showToast(`已取消「${cancelled.title}」`, false, async () => {
+          try {
+            const restored = await undoCancelTask(cancelled.id, cancelled.updatedAt);
+            setTasks((prev) => prev.map((t) => (t.id === restored.id ? restored : t)));
+            showToast(`已撤销取消「${restored.title}」`);
+          } catch (error) {
+            showToast(`撤销取消失败：${String(error)}`, true);
+            void refreshWorkspace();
+          }
+        });
+      } catch (error) {
+        showToast(`取消任务失败：${String(error)}`, true);
+        void refreshWorkspace();
+      } finally {
+        lockCancel(false);
+      }
       return;
     }
     const occupancy = overdueOccupancy && todayOccupancy(latestTasks.current, occurrences, now.date);
@@ -614,7 +715,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
   const handlePostponeTask = useCallback(async (task: Task) => {
     const pending = postponingTaskIds.current;
     const current = latestTasks.current.find((item) => item.id === task.id);
-    if (!current || current.done || current.deletedAt || current.mode === "pool" || pending.has(current.id)) return;
+    if (!current || current.done || current.deletedAt || current.cancelledAt || current.mode === "pool" || pending.has(current.id)) return;
     if (isInspectorDirty && selectedTaskId === current.id) {
       showToast("请先保存或放弃任务详情中的修改", true);
       return;
@@ -676,7 +777,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         const original = tasks.find((task) => task.id === draftTask.id);
         const saved = await updateTask(
           draftTask.id,
-          toTaskInput(draftTask, changedSubtaskDoneIds(original, draftTask), clearConflicts),
+          toTaskInput(draftTask, computeChangedSubtaskDoneIds(original, draftTask), clearConflicts),
         );
         setTasks((prev) => prev.map((t) => (t.id === saved.id ? saved : t)));
         setInspectorPreview(null);
@@ -697,7 +798,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         const original = tasks.find((task) => task.id === draftTask.id);
         const saved = await updateTask(
           draftTask.id,
-          toTaskInput(draftTask, changedSubtaskDoneIds(original, draftTask), clearConflicts),
+          toTaskInput(draftTask, computeChangedSubtaskDoneIds(original, draftTask), clearConflicts),
         );
         setTasks((prev) => prev.map((t) => (t.id === saved.id ? saved : t)));
         showToast(clearConflicts ? "已保存修改并清除冲突的子任务排期" : "已保存任务修改");
@@ -722,13 +823,23 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
 
   const handleToggleTaskDone = useCallback(
     (task: Task) => {
-      const nextDone = !task.done;
-      handleUpdateTask(task, { done: nextDone });
+      const current = latestTasks.current.find((item) => item.id === task.id) ?? task;
+      const nextDone = !current.done;
+      const optimisticSubtasks = applyParentDoneToSubtasks(current.subtasks, nextDone);
+      handleUpdateTask(current, { done: nextDone, subtasks: optimisticSubtasks });
       showToast(
-        nextDone ? `已完成「${task.title}」` : `已恢复「${task.title}」为进行中`,
+        nextDone ? `已完成「${current.title}」` : `已恢复「${current.title}」为进行中`,
         false,
         () => {
-          handleUpdateTask({ ...task, done: nextDone }, { done: task.done });
+          const latest = latestTasks.current.find((item) => item.id === current.id) ?? {
+            ...current,
+            done: nextDone,
+            subtasks: optimisticSubtasks,
+          };
+          handleUpdateTask(latest, {
+            done: current.done,
+            subtasks: applyParentDoneToSubtasks(latest.subtasks, current.done),
+          });
           showToast("已撤销状态变更");
         },
       );
@@ -900,18 +1011,34 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
   );
 
   const handleDropPoolTaskAt = useCallback(
-    (taskId: string, startMin: number) => {
+    (taskId: string, startMin: number, targetDate?: string) => {
       const task = tasks.find((t) => t.id === taskId);
       if (!task) return;
+      const date = targetDate ?? selectedDate;
       const prevSnapshot = { mode: task.mode, date: task.date, startMin: task.startMin, dateStart: task.dateStart, dateEnd: task.dateEnd };
-      handleUpdateTask(task, { mode: "timeline", date: selectedDate, startMin, dateStart: selectedDate, dateEnd: selectedDate });
+      handleUpdateTask(task, { mode: "timeline", date, startMin, dateStart: date, dateEnd: date });
       flashWovenTask(task.id);
-      showToast(`已排入 ${formatDateShortCn(selectedDate)} ${fmtMinutes(startMin)}（${fmtDuration(task.duration)}）`, false, () => {
-        handleUpdateTask({ ...task, mode: "timeline", date: selectedDate, startMin }, prevSnapshot);
+      showToast(`已排入 ${formatDateShortCn(date)} ${fmtMinutes(startMin)}（${fmtDuration(task.duration)}）`, false, () => {
+        handleUpdateTask({ ...task, mode: "timeline", date, startMin }, prevSnapshot);
         showToast("已撤销排入");
       });
     },
     [tasks, selectedDate, handleUpdateTask, showToast, flashWovenTask],
+  );
+
+  const handleDropPoolTaskAsAllDay = useCallback(
+    (taskId: string, date: string) => {
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task) return;
+      const prevSnapshot = { mode: task.mode, date: task.date, startMin: task.startMin, dateStart: task.dateStart, dateEnd: task.dateEnd };
+      handleUpdateTask(task, { mode: "flex", date, dateStart: date, dateEnd: date });
+      flashWovenTask(task.id);
+      showToast(`已将「${task.title}」设为 ${formatDateShortCn(date)} 全天任务`, false, () => {
+        handleUpdateTask({ ...task, mode: "flex", date, dateStart: date, dateEnd: date }, prevSnapshot);
+        showToast("已撤销设为全天");
+      });
+    },
+    [tasks, handleUpdateTask, showToast, flashWovenTask],
   );
 
   const handleDropPoolTaskOnDate = useCallback(
@@ -931,7 +1058,9 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
       x: clientX,
       y: clientY,
       moved: false,
+      hoverTimelineDate: null,
       hoverTimelineStartMin: null,
+      hoverAllDayDate: null,
       hoverMiniDate: null,
       hoverMonthDate: null,
     };
@@ -950,7 +1079,9 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
       const miniCell = hits.find((el) => el.classList.contains("dw-minical-cell") && el.hasAttribute("data-date"));
       if (miniCell) {
         return {
+          hoverTimelineDate: null,
           hoverTimelineStartMin: null,
+          hoverAllDayDate: null,
           hoverMiniDate: miniCell.getAttribute("data-date"),
           hoverMonthDate: null,
         };
@@ -958,9 +1089,43 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
       const monthCell = hits.find((el) => el.classList.contains("dw-month-cell") && el.hasAttribute("data-date"));
       if (monthCell) {
         return {
+          hoverTimelineDate: null,
           hoverTimelineStartMin: null,
+          hoverAllDayDate: null,
           hoverMiniDate: null,
           hoverMonthDate: monthCell.getAttribute("data-date"),
+        };
+      }
+      const allDayEl = hits.find((el) => el.hasAttribute("data-allday-drop"));
+      if (allDayEl) {
+        return {
+          hoverTimelineDate: null,
+          hoverTimelineStartMin: null,
+          hoverAllDayDate: allDayEl.getAttribute("data-allday-drop"),
+          hoverMiniDate: null,
+          hoverMonthDate: null,
+        };
+      }
+      const weekScrollEl = hits.find((el) => el.classList.contains("dw-week-scroll"));
+      const weekColEl = hits.find((el) => el.hasAttribute("data-week-col"));
+      if (weekScrollEl && weekColEl) {
+        const scrollRect = weekScrollEl.getBoundingClientRect();
+        const stickyTopEl = weekScrollEl.querySelector<HTMLElement>(".dw-week-sticky-top");
+        const topEdge = stickyTopEl ? stickyTopEl.getBoundingClientRect().bottom : scrollRect.top;
+        if (clientY < topEdge + 44) {
+          weekScrollEl.scrollTop = Math.max(0, weekScrollEl.scrollTop - 12);
+        } else if (clientY > scrollRect.bottom - 44) {
+          weekScrollEl.scrollTop += 12;
+        }
+        const colRect = weekColEl.getBoundingClientRect();
+        const relY = clientY - colRect.top;
+        const snapped = Math.max(0, Math.min(24 * 60 - duration, snapMinutes(relY, settings.snapStep)));
+        return {
+          hoverTimelineDate: weekColEl.getAttribute("data-week-col"),
+          hoverTimelineStartMin: snapped,
+          hoverAllDayDate: null,
+          hoverMiniDate: null,
+          hoverMonthDate: null,
         };
       }
       const scrollEl = hits.find((el) => el.classList.contains("dw-timeline-scroll"));
@@ -976,13 +1141,17 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         const relY = clientY - gridRect.top;
         const snapped = Math.max(0, Math.min(24 * 60 - duration, snapMinutes(relY, settings.snapStep)));
         return {
+          hoverTimelineDate: null,
           hoverTimelineStartMin: snapped,
+          hoverAllDayDate: null,
           hoverMiniDate: null,
           hoverMonthDate: null,
         };
       }
       return {
+        hoverTimelineDate: null,
         hoverTimelineStartMin: null,
+        hoverAllDayDate: null,
         hoverMiniDate: null,
         hoverMonthDate: null,
       };
@@ -1016,8 +1185,10 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         handleDropPoolTaskOnDate(cur.task.id, targets.hoverMiniDate);
       } else if (targets.hoverMonthDate) {
         handleDropPoolTaskOnDate(cur.task.id, targets.hoverMonthDate);
+      } else if (targets.hoverAllDayDate) {
+        handleDropPoolTaskAsAllDay(cur.task.id, targets.hoverAllDayDate);
       } else if (targets.hoverTimelineStartMin !== null) {
-        handleDropPoolTaskAt(cur.task.id, targets.hoverTimelineStartMin);
+        handleDropPoolTaskAt(cur.task.id, targets.hoverTimelineStartMin, targets.hoverTimelineDate ?? undefined);
       }
     }
 
@@ -1045,11 +1216,11 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
       window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [isPoolDragSession, settings.snapStep, handleDropPoolTaskAt, handleDropPoolTaskOnDate]);
+  }, [isPoolDragSession, settings.snapStep, handleDropPoolTaskAt, handleDropPoolTaskAsAllDay, handleDropPoolTaskOnDate]);
 
   const subtaskParents = useMemo(
-    () => displayedTasks.filter((task) => task.mode === "flex" && !task.deletedAt),
-    [displayedTasks],
+    () => activeDisplayedTasks.filter((task) => task.mode === "flex" && !task.deletedAt),
+    [activeDisplayedTasks],
   );
   const subtaskDropPendingRef = useRef(new Set<string>());
   const handleDropSubtask = useCallback(
@@ -1077,9 +1248,22 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
   );
 
   const handleMoveOrResizeTask = useCallback(
-    (task: Task, nextStartMin: number, nextDuration: number) => {
-      handleUpdateTask(task, { startMin: nextStartMin, duration: nextDuration });
-      showToast(`已更新：${fmtMinutes(nextStartMin)} – ${fmtMinutes(nextStartMin + nextDuration)}（${fmtDuration(nextDuration)}）`);
+    (task: Task, nextStartMin: number, nextDuration: number, nextDate?: string) => {
+      if (nextDate && nextDate !== task.date) {
+        handleUpdateTask(task, {
+          date: nextDate,
+          dateStart: nextDate,
+          dateEnd: nextDate,
+          startMin: nextStartMin,
+          duration: nextDuration,
+        });
+        showToast(
+          `已调整至 ${formatDateShortCn(nextDate)} ${fmtMinutes(nextStartMin)}–${fmtMinutes(nextStartMin + nextDuration)}（${fmtDuration(nextDuration)}）`,
+        );
+      } else {
+        handleUpdateTask(task, { startMin: nextStartMin, duration: nextDuration });
+        showToast(`已更新：${fmtMinutes(nextStartMin)} – ${fmtMinutes(nextStartMin + nextDuration)}（${fmtDuration(nextDuration)}）`);
+      }
     },
     [handleUpdateTask, showToast],
   );
@@ -1208,6 +1392,85 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
     [showToast],
   );
 
+  const handleCancelTask = useCallback(
+    async (task: Task): Promise<boolean> => {
+      const current = latestTasks.current.find((t) => t.id === task.id) ?? task;
+      const reason = getTaskCancelBlockReason(current, activeFocusTaskId);
+      if (reason) {
+        showToast(reason, true);
+        return false;
+      }
+      try {
+        const cancelled = await cancelTask(current.id);
+        setTasks((prev) => prev.map((t) => (t.id === cancelled.id ? cancelled : t)));
+        if (selectedTaskIdRef.current === cancelled.id) {
+          setSelectedTaskId(null);
+          setInspectorPreview(null);
+        }
+        showToast(`已取消「${cancelled.title}」`, false, async () => {
+          try {
+            const restored = await undoCancelTask(cancelled.id, cancelled.updatedAt);
+            setTasks((prev) => prev.map((t) => (t.id === restored.id ? restored : t)));
+            showToast(`已撤销取消「${restored.title}」`);
+          } catch (error) {
+            showToast(`撤销取消失败：${String(error)}`, true);
+            void refreshWorkspace();
+          }
+        });
+        return true;
+      } catch (error) {
+        showToast(`取消任务失败：${String(error)}`, true);
+        return false;
+      }
+    },
+    [activeFocusTaskId, showToast, refreshWorkspace],
+  );
+
+  const handleRestartTask = useCallback(
+    async (task: Task): Promise<boolean> => {
+      const current = latestTasks.current.find((t) => t.id === task.id) ?? task;
+      if (!current.cancelledAt) return false;
+      const prevCancelledAt = current.cancelledAt;
+      const wasExpired = isRestartTaskExpired(current, clock.date);
+      try {
+        const restarted = await restartTask(current.id);
+        setTasks((prev) => prev.map((t) => (t.id === restarted.id ? restarted : t)));
+        if (selectedTaskIdRef.current === restarted.id) {
+          setInspectorPreview(null);
+        }
+        showToast(
+          wasExpired && restarted.mode === "pool"
+            ? `已重启「${restarted.title}」，已放入待安排`
+            : `已重启「${restarted.title}」`,
+          false,
+          async () => {
+            try {
+              const reverted = await undoRestartTask({
+                taskId: restarted.id,
+                expectedUpdatedAt: restarted.updatedAt,
+                mode: current.mode,
+                date: current.date,
+                dateStart: current.dateStart,
+                dateEnd: current.dateEnd,
+                cancelledAt: prevCancelledAt,
+              });
+              setTasks((prev) => prev.map((t) => (t.id === reverted.id ? reverted : t)));
+              showToast(`已撤销重启「${reverted.title}」`);
+            } catch (error) {
+              showToast(`撤销重启失败：${String(error)}`, true);
+              void refreshWorkspace();
+            }
+          },
+        );
+        return true;
+      } catch (error) {
+        showToast(`重启任务失败：${String(error)}`, true);
+        return false;
+      }
+    },
+    [clock.date, showToast, refreshWorkspace],
+  );
+
   const handleSoftDeleteTask = useCallback(
     async (task: Task): Promise<boolean> => {
       try {
@@ -1265,17 +1528,244 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
     [showToast],
   );
 
-  const handleEmptyTrash = useCallback(async () => {
+  const handleEmptyTrash = useCallback(async (kind: TrashKind) => {
     try {
-      await emptyTrash();
-      setTrash([]);
-      showToast("已清空回收站");
+      await emptyTrash(kind);
+      if (kind === "task") setTrash([]);
+      else setTrashedNotes([]);
+      showToast(kind === "task" ? "已清空回收站中的任务" : "已清空回收站中的便签");
       return true;
     } catch (error) {
       showToast(`清空回收站失败：${String(error)}`, true);
       return false;
     }
   }, [showToast]);
+
+  // ---- Notes ----
+
+  const sortActiveNotes = useCallback((list: Note[]) => {
+    return list
+      .slice()
+      .sort(
+        (a, b) =>
+          Number(b.pinned) - Number(a.pinned) ||
+          b.updatedAt.localeCompare(a.updatedAt) ||
+          b.createdAt.localeCompare(a.createdAt),
+      );
+  }, []);
+
+  const handleCreateNoteGroup = useCallback(
+    async (name: string): Promise<NoteGroup | null> => {
+      try {
+        const created = await createNoteGroup(name);
+        setNoteGroups((prev) =>
+          [...prev.filter((g) => g.id !== created.id), created].sort(
+            (a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt),
+          ),
+        );
+        showToast(`已新建分组「${created.name}」`);
+        return created;
+      } catch (error) {
+        showToast(`新建分组失败：${String(error)}`, true);
+        return null;
+      }
+    },
+    [showToast],
+  );
+
+  const handleUpdateNoteGroup = useCallback(
+    async (groupId: string, name: string): Promise<NoteGroup | null> => {
+      try {
+        const updated = await updateNoteGroup(groupId, name);
+        setNoteGroups((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
+        showToast(`分组已重命名为「${updated.name}」`);
+        return updated;
+      } catch (error) {
+        showToast(`重命名分组失败：${String(error)}`, true);
+        return null;
+      }
+    },
+    [showToast],
+  );
+
+  const handleDeleteNoteGroup = useCallback(
+    async (groupId: string): Promise<boolean> => {
+      try {
+        await deleteNoteGroup(groupId);
+        setNoteGroups((prev) => prev.filter((g) => g.id !== groupId));
+        setNotes((prev) => prev.map((n) => (n.groupId === groupId ? { ...n, groupId: "" } : n)));
+        setTrashedNotes((prev) => prev.map((n) => (n.groupId === groupId ? { ...n, groupId: "" } : n)));
+        showToast("已删除分组，组内便签已移至「未分组」");
+        return true;
+      } catch (error) {
+        showToast(`删除分组失败：${String(error)}`, true);
+        return false;
+      }
+    },
+    [showToast],
+  );
+
+  const handleReorderNoteGroups = useCallback(
+    async (groupIds: string[]): Promise<boolean> => {
+      try {
+        const next = await reorderNoteGroups(groupIds);
+        setNoteGroups(next);
+        return true;
+      } catch (error) {
+        showToast(`调整分组顺序失败：${String(error)}`, true);
+        return false;
+      }
+    },
+    [showToast],
+  );
+
+  const handleMoveNoteToGroup = useCallback(
+    async (noteId: string, groupId: string): Promise<Note | null> => {
+      try {
+        const updated = await moveNoteToGroup(noteId, groupId);
+        setNotes((prev) => sortActiveNotes(prev.map((n) => (n.id === updated.id ? updated : n))));
+        return updated;
+      } catch (error) {
+        showToast(`移动便签失败：${String(error)}`, true);
+        return null;
+      }
+    },
+    [sortActiveNotes, showToast],
+  );
+
+  const openSavedNote = useCallback((noteId: string) => {
+    requestInspectorLeave({ kind: "switchModule", module: "notes", noteId });
+  }, [requestInspectorLeave]);
+
+  const handleQuickCaptureNote = useCallback(
+    async (input: NoteInput, targetId: string): Promise<boolean> => {
+      if (createModalOpen) return false;
+      try {
+        if (targetId) {
+          setAppendingNote(true);
+          if (noteFlushRef.current && !(await noteFlushRef.current())) return false;
+        }
+        const saved = targetId
+          ? await appendNote(targetId, [input.title ? `## ${input.title}` : "", input.content].filter(Boolean).join("\n\n"))
+          : await createNote(input);
+        setNotes((prev) => sortActiveNotes([saved, ...prev.filter((n) => n.id !== saved.id)]));
+        const group = noteGroups.find((g) => g.id === saved.groupId)?.name ?? "未分组";
+        showToast(
+          targetId ? `已追加到「${getNoteDisplayTitle(saved)}」` : `便签已保存到「${group}」`,
+          false,
+          undefined,
+          { label: "继续写", onClick: () => openSavedNote(saved.id) },
+        );
+        return true;
+      } catch (error) {
+        showToast(`保存便签失败：${String(error)}`, true);
+        return false;
+      } finally {
+        if (targetId) setAppendingNote(false);
+      }
+    },
+    [createModalOpen, noteGroups, sortActiveNotes, showToast, openSavedNote],
+  );
+
+  const handleCreateNote = useCallback(
+    async (input: NoteInput): Promise<Note | null> => {
+      try {
+        const created = await createNote(input);
+        setNotes((prev) => sortActiveNotes([created, ...prev.filter((n) => n.id !== created.id)]));
+        return created;
+      } catch (error) {
+        showToast(`新建便签失败：${String(error)}`, true);
+        return null;
+      }
+    },
+    [sortActiveNotes, showToast],
+  );
+
+  const handleUpdateNote = useCallback(
+    async (noteId: string, input: NoteInput): Promise<Note | null> => {
+      try {
+        const updated = await updateNote(noteId, input);
+        setNotes((prev) => sortActiveNotes(prev.map((n) => (n.id === updated.id ? updated : n))));
+        return updated;
+      } catch (error) {
+        showToast(`保存便签失败：${String(error)}`, true);
+        return null;
+      }
+    },
+    [sortActiveNotes, showToast],
+  );
+
+  const handleSoftDeleteNote = useCallback(
+    async (note: Note): Promise<boolean> => {
+      try {
+        const deleted = await softDeleteNote(note.id);
+        setNotes((prev) => prev.filter((n) => n.id !== note.id));
+        setTrashedNotes((prev) => [deleted, ...prev.filter((n) => n.id !== deleted.id)]);
+        showToast("便签已移入回收站", false, async () => {
+          const restored = await restoreNote(deleted.id);
+          setTrashedNotes((prev) => prev.filter((n) => n.id !== deleted.id));
+          setNotes((prev) => sortActiveNotes([restored, ...prev.filter((n) => n.id !== restored.id)]));
+          showToast("已撤销删除");
+        });
+        return true;
+      } catch (error) {
+        showToast(`删除便签失败：${String(error)}`, true);
+        return false;
+      }
+    },
+    [sortActiveNotes, showToast],
+  );
+
+  const handleRestoreNote = useCallback(
+    async (note: Note): Promise<boolean> => {
+      try {
+        const restored = await restoreNote(note.id);
+        setTrashedNotes((prev) => prev.filter((n) => n.id !== note.id));
+        setNotes((prev) => sortActiveNotes([restored, ...prev.filter((n) => n.id !== restored.id)]));
+        showToast("已恢复便签", false, undefined, { label: "查看", onClick: () => openSavedNote(restored.id) });
+        return true;
+      } catch (error) {
+        showToast(`恢复便签失败：${String(error)}`, true);
+        return false;
+      }
+    },
+    [sortActiveNotes, showToast, openSavedNote],
+  );
+
+  const handlePurgeNote = useCallback(
+    async (noteId: string): Promise<boolean> => {
+      try {
+        await purgeNote(noteId);
+        setTrashedNotes((prev) => prev.filter((n) => n.id !== noteId));
+        showToast("已彻底删除便签");
+        return true;
+      } catch (error) {
+        showToast(`删除便签失败：${String(error)}`, true);
+        return false;
+      }
+    },
+    [showToast],
+  );
+
+  const handleConvertNoteToTask = useCallback(
+    (note: Note) => {
+      if (createModalOpen) return;
+      const firstLine = note.content
+        .replace(/\r\n/g, "\n")
+        .split("\n")
+        .map((line) => line.replace(/^#+\s*/, "").replace(/^[-*]\s+(\[[ xX]\]\s*)?/, "").trim())
+        .find(Boolean);
+      setModalDraft(null);
+      setModalSeed({
+        title: note.title.trim() || firstLine || "",
+        note: note.content,
+        tagId: note.tagId,
+        date: note.linkedDate || selectedDate,
+      });
+      setCreateModalOpen(true);
+    },
+    [createModalOpen, selectedDate],
+  );
 
   // ---- Drafts ----
 
@@ -1605,11 +2095,11 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
   // ---- Tags & Settings ----
 
   const handleCreateTag = useCallback(
-    async (name: string, color: TagColor): Promise<boolean> => {
+    async (name: string, color: TagColor, parentId?: string): Promise<boolean> => {
       try {
-        const created = await createTag(name, color);
+        const created = await createTag(name, color, parentId);
         setTags((prev) => [...prev, created]);
-        showToast(`已新增标签 #${created.name}`);
+        showToast(created.parentId ? `已新增二级标签 #${created.name}` : `已新增标签 #${created.name}`);
         return true;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -1621,10 +2111,18 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
   );
 
   const handleUpdateTag = useCallback(
-    async (tagId: string, name: string, color: TagColor): Promise<boolean> => {
+    async (tagId: string, name: string, color: TagColor, parentId?: string): Promise<boolean> => {
       try {
-        const updated = await updateTag(tagId, name, color);
-        setTags((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+        const updated = await updateTag(tagId, name, color, parentId);
+        setTags((prev) =>
+          prev.map((t) => {
+            if (t.id === updated.id) return updated;
+            if (!updated.parentId && t.parentId === updated.id) {
+              return { ...t, color: updated.color };
+            }
+            return t;
+          }),
+        );
         showToast(`已更新标签 #${updated.name}`);
         return true;
       } catch (error) {
@@ -1639,13 +2137,35 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
   const handleDeleteTag = useCallback(
     async (tagId: string): Promise<boolean> => {
       try {
+        const target = tags.find((t) => t.id === tagId);
+        const parentId = target?.parentId?.trim() ?? "";
         await deleteTag(tagId);
-        setTags((prev) => prev.filter((t) => t.id !== tagId));
-        setTasks((prev) => prev.map((t) => (t.tagId === tagId ? { ...t, tagId: "" } : t)));
-        setDrafts((prev) => prev.map((d) => (d.tagId === tagId ? { ...d, tagId: "" } : d)));
-        setRecurringRules((prev) => prev.map((r) => (r.tagId === tagId ? { ...r, tagId: "" } : r)));
-        setArchivedRecurringRules((prev) => prev.map((r) => (r.tagId === tagId ? { ...r, tagId: "" } : r)));
-        showToast("已删除标签");
+        if (parentId) {
+          const fallback = tags.some((t) => t.id === parentId) ? parentId : "";
+          setTags((prev) => prev.filter((t) => t.id !== tagId));
+          setTasks((prev) => prev.map((t) => (t.tagId === tagId ? { ...t, tagId: fallback } : t)));
+          setTrash((prev) => prev.map((t) => (t.tagId === tagId ? { ...t, tagId: fallback } : t)));
+          setDrafts((prev) => prev.map((d) => (d.tagId === tagId ? { ...d, tagId: fallback } : d)));
+          setNotes((prev) => prev.map((n) => (n.tagId === tagId ? { ...n, tagId: fallback } : n)));
+          setTrashedNotes((prev) => prev.map((n) => (n.tagId === tagId ? { ...n, tagId: fallback } : n)));
+          setRecurringRules((prev) => prev.map((r) => (r.tagId === tagId ? { ...r, tagId: fallback } : r)));
+          setArchivedRecurringRules((prev) => prev.map((r) => (r.tagId === tagId ? { ...r, tagId: fallback } : r)));
+          showToast(fallback ? "已删除二级标签，关联事项已退回父标签" : "已删除标签");
+        } else {
+          const removedIds = new Set<string>([
+            tagId,
+            ...tags.filter((t) => t.parentId === tagId).map((t) => t.id),
+          ]);
+          setTags((prev) => prev.filter((t) => !removedIds.has(t.id)));
+          setTasks((prev) => prev.map((t) => (removedIds.has(t.tagId) ? { ...t, tagId: "" } : t)));
+          setTrash((prev) => prev.map((t) => (removedIds.has(t.tagId) ? { ...t, tagId: "" } : t)));
+          setDrafts((prev) => prev.map((d) => (removedIds.has(d.tagId) ? { ...d, tagId: "" } : d)));
+          setNotes((prev) => prev.map((n) => (removedIds.has(n.tagId) ? { ...n, tagId: "" } : n)));
+          setTrashedNotes((prev) => prev.map((n) => (removedIds.has(n.tagId) ? { ...n, tagId: "" } : n)));
+          setRecurringRules((prev) => prev.map((r) => (removedIds.has(r.tagId) ? { ...r, tagId: "" } : r)));
+          setArchivedRecurringRules((prev) => prev.map((r) => (removedIds.has(r.tagId) ? { ...r, tagId: "" } : r)));
+          showToast(removedIds.size > 1 ? "已删除标签及其二级标签" : "已删除标签");
+        }
         return true;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -1653,7 +2173,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         return false;
       }
     },
-    [showToast],
+    [tags, showToast],
   );
 
   const handleUpdateSetting = useCallback(
@@ -1759,6 +2279,12 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
     currentWorkbenchSnapshot?.dayScrollTop !== undefined
       ? { token: navigation.restoreToken, scrollTop: currentWorkbenchSnapshot.dayScrollTop }
       : null;
+  const workbenchRestoreWeekScroll =
+    navigation.restoreMountedWorkbench &&
+    currentWorkbenchSnapshot?.weekScrollTop !== null &&
+    currentWorkbenchSnapshot?.weekScrollTop !== undefined
+      ? { token: navigation.restoreToken, scrollTop: currentWorkbenchSnapshot.weekScrollTop }
+      : null;
   const workbenchRestoreMonthScroll =
     navigation.restoreMountedWorkbench && currentWorkbenchSnapshot
       ? { token: navigation.restoreToken, scrollTop: currentWorkbenchSnapshot.monthScrollTop }
@@ -1773,27 +2299,39 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         canGoBack={navigation.index > 0}
         canGoForward={navigation.index < navigation.entries.length - 1}
         onStepHistory={(step) => requestInspectorLeave({ kind: "stepHistory", step })}
-        tags={tags}
-        todayDate={clock.date}
-        selectedDate={selectedDate}
-        nowMinutes={clock.minutes}
-        defaultDuration={settings.defaultDuration}
-        snapStep={settings.snapStep}
-        newTaskShortcut={settings.newTaskShortcut}
         onSwitchCalendarView={(v) => {
           if (v === "day" && calendarView === "month") enterDayView(selectedDate);
           else navigate({ activeModule: "workbench", calendarView: v });
         }}
-        onQuickCapture={handleQuickCapture}
-        quickText={quickText}
-        onQuickTextChange={setQuickText}
-        onOpenCreateModal={() => {
-          if (createModalOpen) return;
-          setDraftsOpen(false);
-          setModalDraft(null);
-          setCreateModalOpen(true);
-        }}
-        onError={(msg) => showToast(msg, true)}
+        quickCapture={
+          <TopQuickCapture
+            activeModule={activeModule}
+            tags={tags}
+            notes={notes}
+            noteGroups={noteGroups}
+            getNotesContext={() => notesSnapshotGetterRef.current?.()}
+            todayDate={clock.date}
+            selectedDate={selectedDate}
+            nowMinutes={clock.minutes}
+            defaultDuration={settings.defaultDuration}
+            snapStep={settings.snapStep}
+            newTaskShortcut={settings.newTaskShortcut}
+            modalOpen={createModalOpen}
+            onQuickCapture={handleQuickCapture}
+            onQuickCaptureNote={handleQuickCaptureNote}
+            onCreateNoteGroup={handleCreateNoteGroup}
+            quickText={quickText}
+            onQuickTextChange={setQuickText}
+            onNoteDraftChange={setHasQuickNote}
+            onOpenCreateModal={(draft) => {
+              if (createModalOpen) return;
+              setDraftsOpen(false);
+              setModalSeed(null);
+              setModalDraft(draft);
+              setCreateModalOpen(true);
+            }}
+          />
+        }
         user={user}
         onOpenAccount={() => {
           if (selectedTaskId) {
@@ -1818,7 +2356,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         run={runPomo}
         actions={pomoActions}
         todayDate={clock.date}
-        tasks={displayedTasks}
+        tasks={activeDisplayedTasks}
         tags={tags}
         onToggleTaskDone={(taskId) => {
           const target = tasks.find((t) => t.id === taskId);
@@ -1835,9 +2373,10 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         <IconRail
           activeModule={activeModule}
           draftsOpen={draftsOpen}
-          totalTasksCount={tasks.length}
+          totalTasksCount={activeTasksCount}
+          notesCount={notes.length}
           draftsCount={drafts.length}
-          trashCount={trash.length}
+          trashCount={trash.length + trashedNotes.length}
           themeMode={settings.themeMode}
           resolvedTheme={resolvedTheme}
           savingTheme={!loaded || savingSettings}
@@ -1861,7 +2400,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
           onQuickToggleTheme={() => void handleQuickToggleTheme()}
         />
 
-        {/* MODULE 1: WORKBENCH (Day / Month) */}
+        {/* MODULE 1: WORKBENCH (Day / Week / Month) */}
         {activeModule === "workbench" && (
           <main className="dw-workbench">
             <WorkbenchLeftPanel
@@ -1870,7 +2409,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
               todayDate={clock.date}
               showLunar={settings.showLunar}
               tags={tags}
-              tasks={displayedTasks}
+              tasks={activeDisplayedTasks}
               occurrences={occurrences}
               selectedTaskId={selectedTaskId}
               justWovenTaskId={justWovenTaskId}
@@ -1931,7 +2470,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
                     scrollTopGetterRef={dayScrollGetterRef}
                     settings={settings}
                     tags={tags}
-                    tasks={displayedTasks}
+                    tasks={activeDisplayedTasks}
                     subtaskParents={subtaskParents}
                     onScheduleSubtask={handleScheduleSubtask}
                     occurrences={occurrences}
@@ -1940,6 +2479,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
                     overdueTasks={overdueTasks}
                     overdueOccupancy={overdueOccupancy}
                     overdueBusy={overdueBusy}
+                    activeFocusTaskId={activeFocusTaskId}
                     onOverdueAction={handleOverdueAction}
                     pointerDropGhost={
                       poolDrag?.moved && poolDrag.hoverTimelineStartMin !== null
@@ -1974,6 +2514,70 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
                     onInlineCreateTask={handleInlineCreateTask}
                     onLocateTodayToast={(msg, isError) => showToast(msg, isError)}
                     onStartFocus={pomo ? (target) => void handleStartFocus(target) : undefined}
+                    onQuickScheduleSubtask={handleQuickScheduleSubtask}
+                    onLocateSubtaskSchedule={handleLocateSubtaskSchedule}
+                    draggingSubtaskKey={subtaskDrag.draggingKey}
+                    onSubtaskPointerDown={subtaskDrag.startDrag}
+                    shouldSuppressSubtaskClick={subtaskDrag.shouldSuppressClick}
+                    allDayDropActive={Boolean(poolDrag?.moved && poolDrag.hoverAllDayDate === selectedDate)}
+                  />
+                </div>
+              ) : calendarView === "week" ? (
+                <div key="view-week" className="dw-canvas-view">
+                  <WeekView
+                    selectedDate={selectedDate}
+                    todayDate={clock.date}
+                    nowMinutes={clock.minutes}
+                    initialScrollTop={currentWorkbenchSnapshot?.weekScrollTop ?? null}
+                    restoreScroll={workbenchRestoreWeekScroll}
+                    scrollTopGetterRef={weekScrollGetterRef}
+                    settings={settings}
+                    tags={tags}
+                    tasks={activeDisplayedTasks}
+                    subtaskParents={subtaskParents}
+                    occurrences={occurrences}
+                    selectedTaskId={selectedTaskId}
+                    justWovenTaskId={justWovenTaskId}
+                    pointerDropGhost={
+                      poolDrag?.moved && poolDrag.hoverTimelineStartMin !== null && poolDrag.hoverTimelineDate
+                        ? {
+                            date: poolDrag.hoverTimelineDate,
+                            top: poolDrag.hoverTimelineStartMin,
+                            height: poolDrag.task.duration,
+                            title: `排入：${poolDrag.task.title}`,
+                          }
+                        : subtaskDrag.drag?.moved &&
+                            subtaskDrag.drag.hoverTimelineStartMin !== null &&
+                            subtaskDrag.drag.hoverDate
+                          ? {
+                              date: subtaskDrag.drag.hoverDate,
+                              top: subtaskDrag.drag.hoverTimelineStartMin,
+                              height: subtaskDrag.drag.duration,
+                              title: `安排：${subtaskDrag.drag.title}`,
+                            }
+                          : null
+                    }
+                    allDayDropDate={poolDrag?.moved ? poolDrag.hoverAllDayDate : null}
+                    pendingOccReschedule={pendingOccReschedule}
+                    draggingSubtaskKey={subtaskDrag.draggingKey}
+                    onSelectDate={selectWorkbenchDate}
+                    onEnterDayView={enterDayView}
+                    onOpenInspector={(id) => requestInspectorLeave({ kind: "switchTask", taskId: id })}
+                    onInspectRecurringRule={handleInspectRecurringRule}
+                    onToggleTaskDone={handleToggleTaskDone}
+                    onToggleSubtaskDone={handleToggleSubtaskDone}
+                    onReorderSubtasks={handleReorderSubtasks}
+                    onToggleOccurrenceDone={(occ) => void handleToggleOccurrenceDone(occ)}
+                    onToggleOccurrenceSubtaskDone={(occ, subtaskId) => void handleToggleOccurrenceSubtaskDone(occ, subtaskId)}
+                    onScheduleSubtask={handleScheduleSubtask}
+                    onQuickScheduleSubtask={handleQuickScheduleSubtask}
+                    onLocateSubtaskSchedule={handleLocateSubtaskSchedule}
+                    onSubtaskPointerDown={subtaskDrag.startDrag}
+                    shouldSuppressSubtaskClick={subtaskDrag.shouldSuppressClick}
+                    onMoveOrResizeTask={handleMoveOrResizeTask}
+                    onRequestRescheduleOccurrence={handleRequestRescheduleOccurrence}
+                    onInlineCreateTask={handleInlineCreateTask}
+                    onLocateTodayToast={(msg, isError) => showToast(msg, isError)}
                   />
                 </div>
               ) : (
@@ -1983,7 +2587,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
                     todayDate={clock.date}
                     showLunar={settings.showLunar}
                     tags={tags}
-                    tasks={displayedTasks}
+                    tasks={activeDisplayedTasks}
                     occurrences={occurrences}
                     selectedTaskId={selectedTaskId}
                     pointerDropDate={poolDrag?.moved ? poolDrag.hoverMonthDate : null}
@@ -2020,6 +2624,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
             onOpenInspector={(id) => requestInspectorLeave({ kind: "switchTask", taskId: id })}
             onToggleTaskDone={handleToggleTaskDone}
             onQuickWeaveTask={(task) => handleQuickWeaveTask(task)}
+            onRestartTask={handleRestartTask}
             onToggleSubtaskDone={handleToggleSubtaskDone}
             onReorderSubtasks={handleReorderSubtasks}
             onStartFocus={pomo ? (target) => void handleStartFocus(target) : undefined}
@@ -2029,7 +2634,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         {/* MODULE 2.5: MULTI-DIMENSIONAL INSIGHTS & UPCOMING BOARD */}
         {activeModule === "insights" && (
           <InsightsBoardView
-            tasks={displayedTasks}
+            tasks={activeDisplayedTasks}
             tags={tags}
             recurringRules={recurringRules}
             todayDate={clock.date}
@@ -2049,6 +2654,31 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
               if (highlightId) flashWovenTask(highlightId);
             }}
             onNotify={(text, isError, action) => showToast(text, isError, undefined, action)}
+          />
+        )}
+
+        {/* MODULE 2.5: INDEPENDENT NOTES */}
+        {activeModule === "notes" && (
+          <NotesView
+            notes={notes}
+            noteGroups={noteGroups}
+            todayDate={clock.date}
+            initialSnapshot={currentLocation.notesSnapshot}
+            snapshotGetterRef={notesSnapshotGetterRef}
+            flushRef={noteFlushRef}
+            appending={appendingNote}
+            revealNoteId={revealNoteId}
+            onRevealed={setRevealNoteId}
+            onCreateNote={handleCreateNote}
+            onUpdateNote={handleUpdateNote}
+            onMoveNoteToGroup={handleMoveNoteToGroup}
+            onDeleteNote={handleSoftDeleteNote}
+            onConvertToTask={handleConvertNoteToTask}
+            onCreateNoteGroup={handleCreateNoteGroup}
+            onUpdateNoteGroup={handleUpdateNoteGroup}
+            onDeleteNoteGroup={handleDeleteNoteGroup}
+            onReorderNoteGroups={handleReorderNoteGroups}
+            onNotify={showToast}
           />
         )}
 
@@ -2075,11 +2705,14 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         {activeModule === "trash" && (
           <TrashView
             items={trash}
+            noteItems={trashedNotes}
             todayDate={clock.date}
             initialSnapshot={currentLocation.trashSnapshot}
             snapshotGetterRef={trashSnapshotGetterRef}
             onRestore={handleRestoreTask}
             onPurge={handlePurgeTask}
+            onRestoreNote={handleRestoreNote}
+            onPurgeNote={handlePurgeNote}
             onEmptyTrash={handleEmptyTrash}
           />
         )}
@@ -2093,7 +2726,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
             settings={settings}
             resolvedTheme={resolvedTheme}
             savingSettings={!loaded || savingSettings}
-            hasUnsavedWork={Boolean(quickText.trim() || createModalOpen || isInspectorDirty || pendingOccReschedule)}
+            hasUnsavedWork={Boolean(quickText.trim() || hasQuickNote || createModalOpen || isInspectorDirty || pendingOccReschedule)}
             tags={tags}
             tasks={tasks}
             initialSnapshot={currentLocation.settingsSnapshot}
@@ -2120,6 +2753,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
           tags={tags}
           selectedDate={selectedDate}
           todayDate={clock.date}
+          activeFocusTaskId={activeFocusTaskId}
           pendingLeave={Boolean(pendingInspectorLeave)}
           onClose={() => requestInspectorLeave({ kind: "close" })}
           onCancelLeave={() => setPendingInspectorLeave(null)}
@@ -2127,6 +2761,8 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
           onSaveAndLeave={handleSaveAndLeaveInspector}
           onPreviewChange={setInspectorPreview}
           onSaveTask={handleSaveInspectorTask}
+          onCancelTask={handleCancelTask}
+          onRestartTask={handleRestartTask}
           onDeleteTask={handleSoftDeleteTask}
           onNotify={showToast}
           onStartFocus={pomo ? handleStartFocus : undefined}
@@ -2141,6 +2777,7 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
           onRestoreDraft={(d) => {
             if (createModalOpen) return;
             setDraftsOpen(false);
+            setModalSeed(null);
             setModalDraft(d);
             setCreateModalOpen(true);
             showToast("已恢复草稿，可继续完善并提交");
@@ -2151,8 +2788,9 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
 
       {/* CENTERED DETAILED CREATE MODAL */}
       {createModalOpen && <CreateModal
-        key={modalDraft?.id ?? "new"}
+        key={modalDraft?.id ?? (modalSeed ? "from-note" : "new")}
         initialDraft={modalDraft}
+        initialSeed={modalSeed}
         drafts={drafts}
         tags={tags}
         selectedDate={selectedDate}
@@ -2161,17 +2799,28 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         onClose={() => {
           setCreateModalOpen(false);
           setModalDraft(null);
+          setModalSeed(null);
         }}
-        onSaveDraft={handleSaveDraft}
-        onSubmitTask={handleCreateFromModal}
+        onSaveDraft={async (input) => {
+          const ok = await handleSaveDraft(input);
+          if (ok && modalDraft?.id === "") setQuickText("");
+          return ok;
+        }}
+        onSubmitTask={async (input, draftId) => {
+          const ok = await handleCreateFromModal(input, draftId);
+          if (ok && modalDraft?.id === "") setQuickText("");
+          return ok;
+        }}
         onPickDraft={(d) => {
+          setModalSeed(null);
           setModalDraft(d);
           showToast("已恢复草稿，可继续完善并提交");
         }}
         onResetBlank={() => {
           setModalDraft(null);
+          setModalSeed(null);
         }}
-        onNotify={(msg) => showToast(msg)}
+        onNotify={(msg, isError) => showToast(msg, isError)}
       />}
 
       {/* RECURRING OCCURRENCE RESCHEDULE SCOPE CONFIRMATION MODAL */}
@@ -2277,17 +2926,23 @@ export default function App({ user, onUserChange, onLogout }: AppProps) {
         const dotHex = resolveTaskDotCss(tg);
         const invalidTarget = !isPool && Boolean(subtaskDrag.drag!.hoverInvalidReason);
         const targetBadge = isPool
-          ? poolDrag!.hoverTimelineStartMin !== null
-            ? `排入 ${fmtMinutes(poolDrag!.hoverTimelineStartMin)}`
-            : poolDrag!.hoverMiniDate
-              ? `排入 ${formatDateShortCn(poolDrag!.hoverMiniDate)}`
-              : poolDrag!.hoverMonthDate
-                ? `排入 ${formatDateShortCn(poolDrag!.hoverMonthDate)}`
-                : null
+          ? poolDrag!.hoverAllDayDate
+            ? `设为 ${formatDateShortCn(poolDrag!.hoverAllDayDate)} 全天`
+            : poolDrag!.hoverTimelineStartMin !== null
+              ? poolDrag!.hoverTimelineDate
+                ? `排入 ${formatDateShortCn(poolDrag!.hoverTimelineDate)} ${fmtMinutes(poolDrag!.hoverTimelineStartMin)}`
+                : `排入 ${fmtMinutes(poolDrag!.hoverTimelineStartMin)}`
+              : poolDrag!.hoverMiniDate
+                ? `排入 ${formatDateShortCn(poolDrag!.hoverMiniDate)}`
+                : poolDrag!.hoverMonthDate
+                  ? `排入 ${formatDateShortCn(poolDrag!.hoverMonthDate)}`
+                  : null
           : subtaskDrag.drag!.hoverInvalidReason
             ? subtaskDrag.drag!.hoverInvalidReason
             : subtaskDrag.drag!.hoverTimelineStartMin !== null
-              ? `安排 ${fmtMinutes(subtaskDrag.drag!.hoverTimelineStartMin)}`
+              ? subtaskDrag.drag!.hoverDate && calendarView === "week"
+                ? `安排 ${formatDateShortCn(subtaskDrag.drag!.hoverDate)} ${fmtMinutes(subtaskDrag.drag!.hoverTimelineStartMin)}`
+                : `安排 ${fmtMinutes(subtaskDrag.drag!.hoverTimelineStartMin)}`
               : null;
         return (
           <div

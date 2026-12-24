@@ -30,9 +30,9 @@ export type TagColor = "blue" | "indigo" | "emerald" | "amber" | "rose";
 export type EventBlockColor = TagColor | "slate";
 export type Priority = "" | "P1" | "P2";
 export type RecurrenceFrequency = "daily" | "weekdays" | "weekly" | "monthly" | "yearly";
-export type AppModule = "workbench" | "tasks" | "insights" | "recurring" | "trash" | "settings";
-export type CalendarView = "day" | "month";
-export type FloatingExpandedView = "today" | "month-compact" | "month-board";
+export type AppModule = "workbench" | "tasks" | "insights" | "notes" | "recurring" | "trash" | "settings";
+export type CalendarView = "day" | "week" | "month";
+export type FloatingExpandedView = "today" | "week-compact" | "week-board" | "month-compact" | "month-board";
 export type FloatingView = FloatingExpandedView | "capsule";
 
 export type PomodoroPhase = "focus" | "short" | "long";
@@ -127,7 +127,7 @@ export type FloatingTheme = "light" | "dark" | "follow_main";
 export type ThemeMode = "system" | "light" | "dark";
 export type ThemeStyle = "skylight" | "coral" | "terrazzo";
 export type ResolvedTheme = "light" | "dark";
-export type FloatingDockEdge = "none" | "left" | "right" | "top";
+export type FloatingDockEdge = "none" | "left" | "right" | "top" | "bottom";
 
 export interface FloatingState {
   visible: boolean;
@@ -165,6 +165,7 @@ export interface Tag {
   id: string;
   name: string;
   color: TagColor;
+  parentId?: string;
 }
 
 export interface SubtaskSchedule {
@@ -179,6 +180,7 @@ export interface Subtask {
   done: boolean;
   completedAt?: string | null;
   schedule?: SubtaskSchedule | null;
+  autoCompletedByParent?: boolean;
 }
 
 export interface Task {
@@ -195,9 +197,20 @@ export interface Task {
   dateStart: string; // YYYY-MM-DD (used in flex / multi-day mode)
   dateEnd: string; // YYYY-MM-DD
   subtasks: Subtask[];
+  cancelledAt: string | null;
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface UndoRestartTaskInput {
+  taskId: string;
+  expectedUpdatedAt: string;
+  mode: ScheduleMode;
+  date: string;
+  dateStart: string;
+  dateEnd: string;
+  cancelledAt: string;
 }
 
 export type TaskInput = {
@@ -212,7 +225,7 @@ export type TaskInput = {
   duration: number;
   dateStart: string;
   dateEnd: string;
-  subtasks: { id?: string; text: string; done: boolean }[];
+  subtasks: { id?: string; text: string; done: boolean; autoCompletedByParent?: boolean }[];
   changedSubtaskDoneIds?: string[];
   clearConflictingSubtaskSchedules?: boolean;
 };
@@ -233,6 +246,38 @@ export interface Draft {
 
 export type DraftInput = Omit<Draft, "id" | "updatedAt"> & { id?: string };
 
+export type TrashKind = "task" | "note";
+
+export interface NoteGroup {
+  id: string;
+  name: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Note {
+  id: string;
+  title: string;
+  content: string;
+  tagId: string;
+  groupId: string;
+  pinned: boolean;
+  linkedDate: string;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NoteInput {
+  title: string;
+  content: string;
+  tagId: string;
+  groupId?: string;
+  pinned: boolean;
+  linkedDate: string;
+}
+
 export interface RecurringSubtaskTemplate {
   id: string;
   text: string;
@@ -248,6 +293,7 @@ export interface RecurringOccurrenceSubtask {
   text: string;
   done: boolean;
   completedAt?: string | null;
+  autoCompletedByParent?: boolean;
 }
 
 export interface RecurringRule {
@@ -365,6 +411,9 @@ export interface WorkspaceSnapshot {
   tasks: Task[];
   trash: Task[];
   drafts: Draft[];
+  noteGroups: NoteGroup[];
+  notes: Note[];
+  trashedNotes: Note[];
   recurringRules: RecurringRule[];
   archivedRecurringRules: RecurringRule[];
   settings: Record<string, string>;

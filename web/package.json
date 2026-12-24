@@ -8,9 +8,18 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test src/utils/workbench.test.mjs src/utils/insightsBoard.test.mjs src/utils/workspaceViewState.test.mjs src/utils/settingsScrollSpy.test.mjs src/utils/overdueRollover.test.mjs src/utils/recurring.test.mjs src/calendar-data.test.mjs src/official-holiday-calendar.test.mjs"
+    "test": "node --experimental-strip-types --test src/utils/workbench.test.mjs src/utils/tags.test.mjs src/utils/taskCancel.test.mjs src/utils/quickCapture.test.mjs src/utils/weekAllDayLayout.test.mjs src/utils/weekOverlapLayout.test.mjs src/utils/insightsBoard.test.mjs src/utils/workspaceViewState.test.mjs src/utils/settingsScrollSpy.test.mjs src/utils/overdueRollover.test.mjs src/utils/recurring.test.mjs src/utils/markdownNote.test.mjs src/utils/mermaidRenderer.test.mjs src/utils/subtaskSchedule.test.mjs src/calendar-data.test.mjs src/official-holiday-calendar.test.mjs"
   },
   "dependencies": {
+    "@tiptap/extension-highlight": "^3.35.3",
+    "@tiptap/extension-list": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/extensions": "^3.35.3",
+    "@tiptap/markdown": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "mermaid": "^13.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

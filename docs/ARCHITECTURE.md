@@ -40,12 +40,12 @@ time-viewer (Rust 1.88 / Axum 0.8, UID 10001, :8080)
 - **服务端强制身份提取**：所有业务路由通过 `AuthUser` 提取器解析 `user_id`，管理路由通过 `AdminUser` 校验 `role == "admin"`，完全不接受客户端传递任何用户标识。
 
 ### 2.2 双存储租户隔离
-1. **PostgreSQL 模式**（`server/migrations/pg/0001_init.sql`、`server/src/storage/pg.rs`、`pg_recurring.rs`）：
-   - 启动时在事务内幂等执行 14 张 `tv_*` 表建表并登记 `tv_schema_migrations (version = 1)`，无需超权角色或扩展。
+1. **PostgreSQL 模式**（`server/migrations/pg/0001_init.sql`、`0002_upstream_parity.sql`、`server/src/storage/pg.rs`、`pg_notes.rs`、`pg_recurring.rs`）：
+   - 启动时在事务内幂等执行 16 张 `tv_*` 表建表与增量迁移并登记 `tv_schema_migrations (version = 1, 2)`，无需超权角色或扩展。
    - **认证与站点元数据表（4 张）**：`tv_schema_migrations`、`tv_users`、`tv_sessions`、`tv_invite_codes`。
    - **全站共享节假日表（2 张）**：`tv_holiday_calendar_years`、`tv_holiday_calendar_metadata`。
-   - **用户独占业务表（8 张）**：`tv_tags`、`tv_tasks`、`tv_task_subtasks`、`tv_drafts`、`tv_recurring_rules`、`tv_recurring_occurrences`、`tv_pomodoro_sessions`、`tv_ui_settings`。
-   - 上述 8 张表全部以 **`(user_id, id)`**（`tv_ui_settings` 为 `(user_id, key)`）作为复合主键，子表通过复合外键（如 `(user_id, task_id) REFERENCES tv_tasks(user_id, id)`、`(user_id, rule_id) REFERENCES tv_recurring_rules(user_id, id)`）在数据库约束层彻底杜绝跨租户关联，同时允许不同用户独立拥有相同默认 ID 或导入相同备份文件而不冲突。
+   - **用户独占业务表（10 张）**：`tv_tags`、`tv_tasks`、`tv_task_subtasks`、`tv_drafts`、`tv_note_groups`、`tv_notes`、`tv_recurring_rules`、`tv_recurring_occurrences`、`tv_pomodoro_sessions`、`tv_ui_settings`。
+   - 上述 10 张表全部以 **`(user_id, id)`**（`tv_ui_settings` 为 `(user_id, key)`）作为复合主键，子表通过复合外键（如 `(user_id, task_id) REFERENCES tv_tasks(user_id, id)`、`(user_id, rule_id) REFERENCES tv_recurring_rules(user_id, id)`）在数据库约束层彻底杜绝跨租户关联，同时允许不同用户独立拥有相同默认 ID 或导入相同备份文件而不冲突。
 2. **Per-User SQLite 模式**（`server/src/storage/sqlite_auth.rs`、`sqlite_workspace.rs`）：
    - `<DATA_DIR>/auth.sqlite3` 仅存放账号、会话、邀请码与共享节假日缓存。
    - 每位用户首次访问工作区时按需打开独立库文件 `<DATA_DIR>/users/<user_id>.sqlite3`（WAL + `foreign_keys = ON`），实现文件级物理隔离。
@@ -69,9 +69,10 @@ time-viewer (Rust 1.88 / Axum 0.8, UID 10001, :8080)
 | **认证与个人** | `GET /api/v1/auth/status`、`POST /api/v1/auth/{register,login,logout}`、`GET\|PATCH /api/v1/auth/me`、`POST /api/v1/auth/password` | 入口匿名 / 其余 `AuthUser` | 初始化检测、注册/登录/登出、修改昵称与密码 |
 | **管理员** | `GET /api/v1/admin/users`、`GET\|POST /api/v1/admin/invites`、`DELETE /api/v1/admin/invites/{code}` | `AdminUser` | 成员列表、签发与撤销一次性邀请码 |
 | **工作区与偏好** | `GET /api/v1/workspace`、`PUT /api/v1/settings/{key}` | `AuthUser` | 获取工作区快照（含默认种子初始化）、持久化 UI/番茄偏好 |
-| **标签与任务** | `POST /api/v1/tags`、`PUT\|DELETE /api/v1/tags/{id}`、`POST /api/v1/tasks`、`POST /api/v1/tasks/schedules`、`PUT\|DELETE /api/v1/tasks/{id}` | `AuthUser` | 标签管理、三态任务（`pool`/`flex`/`timeline`）CRUD、批量顺延与软删除 |
-| **子任务** | `PATCH /api/v1/tasks/{task_id}/subtasks/{subtask_id}/done`、`PUT /api/v1/tasks/{task_id}/subtasks/{subtask_id}/schedule` | `AuthUser` | 子任务完成态切换、独立时间轴排程与冲突校验 |
-| **回收站与草稿** | `DELETE /api/v1/trash`、`DELETE /api/v1/trash/{id}`、`POST /api/v1/trash/{id}/restore`、`PUT /api/v1/drafts`、`DELETE /api/v1/drafts/{id}` | `AuthUser` | 30 天回收站清理/恢复、草稿保存与单事务转正 |
+| **标签与任务** | `POST /api/v1/tags`、`PUT\|DELETE /api/v1/tags/{id}`、`POST /api/v1/tasks`、`POST /api/v1/tasks/schedules`、`PUT\|DELETE /api/v1/tasks/{id}`、`POST /api/v1/tasks/{id}/{cancel,undo-cancel,restart}`、`POST /api/v1/tasks/undo-restart` | `AuthUser` | 二级层级标签管理、三态任务 CRUD、取消/重启与撤销、批量顺延与软删除 |
+| **子任务** | `PATCH /api/v1/tasks/{task_id}/subtasks/{subtask_id}/done`、`PUT /api/v1/tasks/{task_id}/subtasks/{subtask_id}/schedule` | `AuthUser` | 子任务完成态切换、父子联动自动完成与精准恢复、独立时间轴排程与冲突校验 |
+| **便签与分组** | `POST /api/v1/note-groups`、`PUT /api/v1/note-groups/reorder`、`PUT\|DELETE /api/v1/note-groups/{id}`、`POST /api/v1/notes`、`PUT\|DELETE /api/v1/notes/{id}`、`POST /api/v1/notes/{id}/append`、`PATCH /api/v1/notes/{id}/group` | `AuthUser` | 便签分组管理与排序、富文本 Markdown/Mermaid 便签 CRUD、快速追加与分组移动 |
+| **回收站与草稿** | `DELETE /api/v1/trash?kind=task\|note`、`DELETE /api/v1/trash/{id}`、`POST /api/v1/trash/{id}/restore`、`DELETE /api/v1/trash/notes/{id}`、`POST /api/v1/trash/notes/{id}/restore`、`PUT /api/v1/drafts`、`DELETE /api/v1/drafts/{id}` | `AuthUser` | 30 天任务/便签分类回收站清理与恢复、草稿保存与单事务转正 |
 | **重复日程** | `POST /api/v1/recurring/rules`、`PUT /api/v1/recurring/rules/{id}`、`PATCH .../toggle`、`POST .../{archive,restore}`、`GET /api/v1/recurring/occurrences`、`POST /api/v1/recurring/occurrences/{state,subtask-done,reschedule,postpone,undo-postpone}` | `AuthUser` | 重复规则生命周期、区间展开、`this_and_future` 历史快照冻结、顺延与撤销 |
 | **番茄专注** | `GET /api/v1/pomodoro/state`、`POST /api/v1/pomodoro/{start,toggle,pause,resume,reset,skip,add-minutes,enter-flow,finish-flow,hold-grace,bind,history}`、`PUT /api/v1/pomodoro/settings`、`GET /api/v1/pomodoro/stats/{daily,targets}` | `AuthUser` | 状态机控制、心流、目标绑定、日/目标统计与专注历史查询 |
 | **节假日** | `GET /api/v1/holidays`、`POST /api/v1/holidays/refresh` | `AuthUser` | 返回法定节假日快照并按需从 `holiday-cn` 增量更新 |

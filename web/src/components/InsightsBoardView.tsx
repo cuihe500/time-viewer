@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { officialDayOn } from "../official-holiday-calendar";
 import { exportTextFile, listRecurringOccurrencesRange } from "../api/client";
 import type { RecurringOccurrence, RecurringRule, Tag, Task } from "../types/timeviewer";
-import { resolveTaskDotCss, TAG_COLOR_CSS, UNTAGGED_COLOR_CSS } from "../types/timeviewer";
+import { resolveTaskDotCss, UNTAGGED_COLOR_CSS } from "../types/timeviewer";
+import { buildHierarchicalTagSelectOptions, getTagFullPath, resolveRootTagId } from "../utils/tags";
 import { calcDaySpan, fmtMinutes, shiftDate, weekdayNumMon1 } from "../utils/dateUtils";
 import { copyTextToClipboard } from "../utils/clipboard";
 import { CopyIcon } from "./CopyIcon";
@@ -356,7 +357,7 @@ export function InsightsBoardView({
 
   const tagMap = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
   const poolBacklogCount = useMemo(
-    () => tasks.filter((t) => !t.deletedAt && t.mode === "pool" && !t.done).length,
+    () => tasks.filter((t) => !t.deletedAt && !t.cancelledAt && t.mode === "pool" && !t.done).length,
     [tasks],
   );
 
@@ -387,33 +388,45 @@ export function InsightsBoardView({
   );
 
   const filteredItems = useMemo(
-    () => filterBoardItems(rawCurrentItems, filterState, todayDate, false),
-    [rawCurrentItems, filterState, todayDate],
+    () => filterBoardItems(rawCurrentItems, filterState, todayDate, false, tags),
+    [rawCurrentItems, filterState, todayDate, tags],
   );
   const filteredPrevItems = useMemo(
-    () => (isUpcoming ? [] : filterBoardItems(rawPrevItems, filterState, todayDate, false)),
-    [isUpcoming, rawPrevItems, filterState, todayDate],
+    () => (isUpcoming ? [] : filterBoardItems(rawPrevItems, filterState, todayDate, false, tags)),
+    [isUpcoming, rawPrevItems, filterState, todayDate, tags],
   );
   const subBlocks = useMemo(
     () =>
-      collectScheduledSubtasks(tasks, bounds.from, bounds.effectiveTo, {
-        tag: effectiveTagFilter,
-        prio: prioFilter,
-        type: typeFilter,
-      }),
-    [tasks, bounds.from, bounds.effectiveTo, effectiveTagFilter, prioFilter, typeFilter],
+      collectScheduledSubtasks(
+        tasks,
+        bounds.from,
+        bounds.effectiveTo,
+        {
+          tag: effectiveTagFilter,
+          prio: prioFilter,
+          type: typeFilter,
+        },
+        tags,
+      ),
+    [tasks, bounds.from, bounds.effectiveTo, effectiveTagFilter, prioFilter, typeFilter, tags],
   );
   const reviewSubBlocks = useMemo(
     () =>
       isUpcoming
         ? []
-        : collectReviewSubtasks(tasks, bounds.from, bounds.effectiveTo, {
-            tag: effectiveTagFilter,
-            prio: prioFilter,
-            type: typeFilter,
-            status: statusFilter,
-          }),
-    [isUpcoming, tasks, bounds.from, bounds.effectiveTo, effectiveTagFilter, prioFilter, typeFilter, statusFilter],
+        : collectReviewSubtasks(
+            tasks,
+            bounds.from,
+            bounds.effectiveTo,
+            {
+              tag: effectiveTagFilter,
+              prio: prioFilter,
+              type: typeFilter,
+              status: statusFilter,
+            },
+            tags,
+          ),
+    [isUpcoming, tasks, bounds.from, bounds.effectiveTo, effectiveTagFilter, prioFilter, typeFilter, statusFilter, tags],
   );
 
   const reviewKpis = useMemo(
@@ -454,7 +467,7 @@ export function InsightsBoardView({
   // Build linked list entries (multi-day flex tasks appear on every covered day/week, while mainCount stays deduplicated)
   const listData = useMemo(() => {
     const baseMain = isUpcoming ? filteredItems.filter((i) => !i.done) : filteredItems;
-    const mainFiltered = filterBoardItems(baseMain, filterState, todayDate, true);
+    const mainFiltered = filterBoardItems(baseMain, filterState, todayDate, true, tags);
 
     const activeFrom = focus?.kind === "date" ? focus.value : focus?.kind === "bucket" ? focus.from : bounds.from;
     const rawActiveTo = focus?.kind === "date" ? focus.value : focus?.kind === "bucket" ? focus.to : bounds.effectiveTo;
@@ -560,7 +573,9 @@ export function InsightsBoardView({
   function buildCurrentExportPayload(): { filename: string; text: string } {
     const filterSummary: string[] = [];
     if (effectiveTagFilter !== "all") {
-      filterSummary.push(`标签：${effectiveTagFilter === "" ? "无标签" : (tagMap.get(effectiveTagFilter)?.name ?? effectiveTagFilter)}`);
+      filterSummary.push(
+        `标签：${effectiveTagFilter === "" ? "无标签" : (getTagFullPath(tags, tagMap.get(effectiveTagFilter)) || effectiveTagFilter)}`,
+      );
     }
     if (prioFilter !== "all") {
       filterSummary.push(`优先级：${prioFilter === "none" ? "无优先级" : prioFilter}`);
@@ -855,15 +870,12 @@ export function InsightsBoardView({
                   style={{ width: 136 }}
                   value={effectiveTagFilter}
                   onChange={setTagFilter}
-                  options={[
-                    { value: "all", label: "全部标签" },
-                    ...tags.map((tg) => ({
-                      value: tg.id,
-                      label: tg.name,
-                      dotColor: TAG_COLOR_CSS[tg.color] ?? UNTAGGED_COLOR_CSS,
-                    })),
-                    { value: "", label: "无标签", dotColor: UNTAGGED_COLOR_CSS },
-                  ]}
+                  options={buildHierarchicalTagSelectOptions(tags, {
+                    includeAll: true,
+                    allLabel: "全部标签",
+                    includeUntagged: true,
+                    untaggedLabel: "无标签",
+                  })}
                 />
               </div>
 
@@ -994,8 +1006,7 @@ export function InsightsBoardView({
               <span>部分重复事项历史加载失败，当前仅统计已加载数据。</span>
               <button
                 type="button"
-                className="dw-btn-ghost"
-                style={{ height: 26, padding: "0 10px" }}
+                className="dw-btn-ghost dw-btn-sm"
                 onClick={() => setOccRetry((n) => n + 1)}
               >
                 重试加载
@@ -2044,45 +2055,55 @@ export function InsightsBoardView({
               )}
             </div>
 
-            {/* Tag Breakdown Strip — Exact Time Viewer .dw-choice-pill (8px radius, 28px height) */}
+            {/* Tag Breakdown Strip — Exact Dayweave .dw-choice-pill (8px radius, 28px height) */}
             <div className="dw-insights-tag-footer">
-              <div className="dw-insights-tag-bar">
-                {tagBreakdown.map((t) => {
-                  if (t.count <= 0) return null;
-                  const totalSum = tagBreakdown.reduce((s, r) => s + r.count, 0) || 1;
-                  const widthPct = (t.count / totalSum) * 100;
-                  const dim = effectiveTagFilter !== "all" && effectiveTagFilter !== t.id;
-                  return (
-                    <div
-                      key={t.id || "__untagged"}
-                      className="dw-insights-tag-seg"
-                      style={{ width: `${widthPct}%`, background: t.css, opacity: dim ? 0.3 : 1 }}
-                      title={`${t.name} ${t.pct}% · ${t.count} 项`}
-                      onClick={() => setTagFilter((prev) => (prev === t.id ? "all" : t.id))}
-                    />
-                  );
-                })}
-              </div>
-              <div className="dw-insights-tag-chips">
-                {tagBreakdown.map((t) => {
-                  const isActive = effectiveTagFilter === t.id;
-                  const activeCls = isActive ? (t.untagged ? " is-neutral-active" : " is-active") : "";
-                  return (
-                    <button
-                      key={t.id || "__untagged"}
-                      type="button"
-                      className={`dw-choice-pill${activeCls}`}
-                      onClick={() => setTagFilter((prev) => (prev === t.id ? "all" : t.id))}
-                    >
-                      <span className="dw-section-dot" style={{ background: t.css }} />
-                      <span>{t.name}</span>
-                      <span className="tabular-nums" style={{ opacity: 0.78 }}>
-                        {t.pct}% · {t.count} 项
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              {(() => {
+                const activeRootTag =
+                  effectiveTagFilter === "all" || effectiveTagFilter === ""
+                    ? effectiveTagFilter
+                    : resolveRootTagId(tags, effectiveTagFilter);
+                return (
+                  <>
+                    <div className="dw-insights-tag-bar">
+                      {tagBreakdown.map((t) => {
+                        if (t.count <= 0) return null;
+                        const totalSum = tagBreakdown.reduce((s, r) => s + r.count, 0) || 1;
+                        const widthPct = (t.count / totalSum) * 100;
+                        const dim = effectiveTagFilter !== "all" && activeRootTag !== t.id;
+                        return (
+                          <div
+                            key={t.id || "__untagged"}
+                            className="dw-insights-tag-seg"
+                            style={{ width: `${widthPct}%`, background: t.css, opacity: dim ? 0.3 : 1 }}
+                            title={`${t.name} ${t.pct}% · ${t.count} 项`}
+                            onClick={() => setTagFilter((prev) => (prev === t.id ? "all" : t.id))}
+                          />
+                        );
+                      })}
+                    </div>
+                    <div className="dw-insights-tag-chips">
+                      {tagBreakdown.map((t) => {
+                        const isActive = effectiveTagFilter !== "all" && activeRootTag === t.id;
+                        const activeCls = isActive ? (t.untagged ? " is-neutral-active" : " is-active") : "";
+                        return (
+                          <button
+                            key={t.id || "__untagged"}
+                            type="button"
+                            className={`dw-choice-pill${activeCls}`}
+                            onClick={() => setTagFilter((prev) => (prev === t.id ? "all" : t.id))}
+                          >
+                            <span className="dw-section-dot" style={{ background: t.css }} />
+                            <span>{t.name}</span>
+                            <span className="tabular-nums" style={{ opacity: 0.78 }}>
+                              {t.pct}% · {t.count} 项
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </section>
 

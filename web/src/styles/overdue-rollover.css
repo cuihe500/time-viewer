@@ -5,7 +5,7 @@
   width: 76px;
   height: 28px;
   padding: 0 6px;
-  border-radius: 7px;
+  border-radius: min(7px, var(--w-radius-md));
   gap: 5px;
   color: var(--w-text);
   white-space: nowrap;
@@ -38,13 +38,13 @@
   position: absolute;
   inset: calc(100% + 7px) 18px auto auto;
   z-index: var(--z-popover);
-  width: min(392px, calc(100% - 36px));
+  width: min(444px, calc(100% - 36px));
   max-height: calc(100dvh - 174px);
   overflow: hidden;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--w-border-strong);
-  border-radius: 12px;
+  border-radius: min(12px, var(--w-radius-card));
   background: var(--w-surface-float);
   backdrop-filter: blur(18px);
   box-shadow: var(--w-shadow-float);
@@ -73,7 +73,7 @@
   display: inline-grid;
   place-items: center;
   border: none;
-  border-radius: 6px;
+  border-radius: min(6px, var(--w-radius-sm));
   background: transparent;
   color: var(--w-text-3);
   cursor: pointer;
@@ -167,7 +167,7 @@
   gap: 6px;
 }
 
-/* Unified 26px / 6px-radius / 1px-border button system */
+/* Unified 26px compact button system inside overdue popover */
 .dw-overdue-actions .dw-overdue-btn-primary,
 .dw-overdue-actions .dw-overdue-btn {
   display: inline-flex;
@@ -175,17 +175,21 @@
   justify-content: center;
   height: 26px;
   padding: 0 9px;
-  border-radius: 6px;
+  border-radius: min(6px, var(--w-radius-sm));
   font-size: 12px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: background var(--w-dur-fast) var(--w-ease), border-color var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease);
+  transition: background-color var(--w-dur-fast) var(--w-ease), border-color var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease), transform var(--w-dur-fast) var(--w-ease);
+}
+.dw-overdue-actions .dw-overdue-btn-primary:active:not(:disabled),
+.dw-overdue-actions .dw-overdue-btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 .dw-overdue-actions .dw-overdue-btn-primary {
   font-weight: 600;
-  border: 1px solid var(--w-accent-border);
+  border: var(--w-card-border-w) solid var(--w-accent-border);
   background: var(--w-accent-soft);
   color: var(--w-accent-ink);
 }
@@ -195,14 +199,20 @@
   color: var(--w-accent-on);
 }
 .dw-overdue-actions .dw-overdue-btn {
-  border: 1px solid var(--w-border);
+  border: var(--w-card-border-w) solid var(--w-border-strong);
   background: var(--w-btn-ghost-bg);
-  color: var(--w-text-2);
+  color: var(--w-text);
+  box-shadow: var(--w-btn-ghost-shadow);
 }
 .dw-overdue-actions .dw-overdue-btn:hover:not(:disabled) {
-  border-color: var(--w-border-strong);
+  border-color: var(--w-accent-border);
   background: var(--w-btn-ghost-hover);
-  color: var(--w-text);
+  color: var(--w-accent-ink);
+}
+.dw-overdue-actions .dw-overdue-btn.is-cancel:hover:not(:disabled) {
+  border-color: var(--w-rose-border);
+  background: var(--w-rose-soft);
+  color: var(--w-rose-text);
 }
 .dw-overdue-actions .dw-overdue-btn.is-complete:hover:not(:disabled) {
   border-color: var(--w-success-border);
@@ -231,7 +241,7 @@
 }
 .dw-overdue-foot .dw-btn-ghost {
   height: 26px;
-  border-radius: 6px;
+  border-radius: min(6px, var(--w-radius-sm));
   padding: 0 10px;
   font-size: 12px;
   white-space: nowrap;

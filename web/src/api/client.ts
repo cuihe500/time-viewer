@@ -5,6 +5,9 @@ import type {
   Draft,
   DraftInput,
   InviteCode,
+  Note,
+  NoteGroup,
+  NoteInput,
   PomodoroBinding,
   PomodoroCompleted,
   PomodoroDailyStat,
@@ -27,7 +30,9 @@ import type {
   TagColor,
   Task,
   TaskInput,
+  TrashKind,
   UndoPostponeRecurringOccurrenceInput,
+  UndoRestartTaskInput,
   WorkspaceSnapshot,
 } from "../types/timeviewer";
 import type { TaskScheduleChange } from "../utils/overdueRollover";
@@ -41,6 +46,8 @@ export interface WorkspaceBackupPreview {
   trash: number;
   drafts: number;
   recurringRules: number;
+  notes: number;
+  noteGroups: number;
 }
 
 interface PomodoroDispatchPayload {
@@ -229,17 +236,34 @@ export function setUiSetting(key: string, value: string): Promise<void> {
   });
 }
 
-export function createTag(name: string, color: TagColor): Promise<Tag> {
+export function createTag(
+  name: string,
+  color: TagColor,
+  parentId?: string,
+): Promise<Tag> {
   return apiRequest<Tag>("/api/v1/tags", {
     method: "POST",
-    body: JSON.stringify({ name, color }),
+    body: JSON.stringify({
+      name,
+      color,
+      ...(parentId !== undefined ? { parentId } : {}),
+    }),
   });
 }
 
-export function updateTag(tagId: string, name: string, color: TagColor): Promise<Tag> {
+export function updateTag(
+  tagId: string,
+  name: string,
+  color: TagColor,
+  parentId?: string,
+): Promise<Tag> {
   return apiRequest<Tag>(`/api/v1/tags/${encodeURIComponent(tagId)}`, {
     method: "PUT",
-    body: JSON.stringify({ name, color }),
+    body: JSON.stringify({
+      name,
+      color,
+      ...(parentId !== undefined ? { parentId } : {}),
+    }),
   });
 }
 
@@ -301,6 +325,35 @@ export function setSubtaskSchedule(
   );
 }
 
+export function cancelTask(taskId: string): Promise<Task> {
+  return apiRequest<Task>(`/api/v1/tasks/${encodeURIComponent(taskId)}/cancel`, {
+    method: "POST",
+  });
+}
+
+export function undoCancelTask(
+  taskId: string,
+  expectedUpdatedAt?: string,
+): Promise<Task> {
+  return apiRequest<Task>(`/api/v1/tasks/${encodeURIComponent(taskId)}/undo-cancel`, {
+    method: "POST",
+    body: JSON.stringify(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
+  });
+}
+
+export function restartTask(taskId: string): Promise<Task> {
+  return apiRequest<Task>(`/api/v1/tasks/${encodeURIComponent(taskId)}/restart`, {
+    method: "POST",
+  });
+}
+
+export function undoRestartTask(input: UndoRestartTaskInput): Promise<Task> {
+  return apiRequest<Task>("/api/v1/tasks/undo-restart", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export function softDeleteTask(taskId: string): Promise<Task> {
   return apiRequest<Task>(`/api/v1/tasks/${encodeURIComponent(taskId)}`, {
     method: "DELETE",
@@ -319,8 +372,9 @@ export function purgeTask(taskId: string): Promise<void> {
   });
 }
 
-export async function emptyTrash(): Promise<number> {
-  const data = await apiRequest<{ deleted: number }>("/api/v1/trash", {
+export async function emptyTrash(kind: TrashKind = "task"): Promise<number> {
+  const params = new URLSearchParams({ kind });
+  const data = await apiRequest<{ deleted: number }>(`/api/v1/trash?${params.toString()}`, {
     method: "DELETE",
   });
   return data.deleted;
@@ -337,6 +391,92 @@ export function deleteDraft(draftId: string): Promise<void> {
   return apiRequest<void>(`/api/v1/drafts/${encodeURIComponent(draftId)}`, {
     method: "DELETE",
   });
+}
+
+// ---- Note Groups & Notes ----
+
+export function createNoteGroup(name: string): Promise<NoteGroup> {
+  return apiRequest<NoteGroup>("/api/v1/note-groups", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function updateNoteGroup(groupId: string, name: string): Promise<NoteGroup> {
+  return apiRequest<NoteGroup>(`/api/v1/note-groups/${encodeURIComponent(groupId)}`, {
+    method: "PUT",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function deleteNoteGroup(groupId: string): Promise<void> {
+  return apiRequest<void>(`/api/v1/note-groups/${encodeURIComponent(groupId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function reorderNoteGroups(groupIds: string[]): Promise<NoteGroup[]> {
+  return apiRequest<NoteGroup[]>("/api/v1/note-groups/reorder", {
+    method: "PUT",
+    body: JSON.stringify({ groupIds }),
+  });
+}
+
+export function createNote(input: NoteInput): Promise<Note> {
+  return apiRequest<Note>("/api/v1/notes", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateNote(noteId: string, input: NoteInput): Promise<Note> {
+  return apiRequest<Note>(`/api/v1/notes/${encodeURIComponent(noteId)}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export function appendNote(noteId: string, content: string): Promise<Note> {
+  return apiRequest<Note>(`/api/v1/notes/${encodeURIComponent(noteId)}/append`, {
+    method: "POST",
+    body: JSON.stringify({ content }),
+  });
+}
+
+export function moveNoteToGroup(noteId: string, groupId: string): Promise<Note> {
+  return apiRequest<Note>(`/api/v1/notes/${encodeURIComponent(noteId)}/group`, {
+    method: "PATCH",
+    body: JSON.stringify({ groupId }),
+  });
+}
+
+export function softDeleteNote(noteId: string): Promise<Note> {
+  return apiRequest<Note>(`/api/v1/notes/${encodeURIComponent(noteId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function restoreNote(noteId: string): Promise<Note> {
+  return apiRequest<Note>(`/api/v1/trash/notes/${encodeURIComponent(noteId)}/restore`, {
+    method: "POST",
+  });
+}
+
+export function purgeNote(noteId: string): Promise<void> {
+  return apiRequest<void>(`/api/v1/trash/notes/${encodeURIComponent(noteId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  const clean = url.trim();
+  const lower = clean.toLowerCase();
+  if (!(lower.startsWith("http://") || lower.startsWith("https://")) || /[\s\u0000-\u001f]/.test(clean)) {
+    throw new Error("仅支持打开 http:// 或 https:// 链接");
+  }
+  if (typeof window !== "undefined") {
+    window.open(clean, "_blank", "noopener,noreferrer");
+  }
 }
 
 // ---- Recurring Rules & Occurrences ----

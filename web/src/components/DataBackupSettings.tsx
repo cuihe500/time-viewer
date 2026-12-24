@@ -97,7 +97,7 @@ export function DataBackupSettings({ restoreBlocked }: { restoreBlocked: boolean
         <div>
           <div className="dw-settings-row-title">导出工作区数据</div>
           <div className="dw-settings-row-sub">
-            导出当前账号的全部任务、子任务、排期、标签、草稿、重复规则、完成历史、番茄记录与回收站为 .tv-backup 文件（不含登录凭据，请妥善保管）。
+            导出当前账号的全部任务、子任务、排期、标签、笔记与分组、草稿、重复规则、完成历史、番茄记录与回收站为 .tv-backup 文件（不含登录凭据，请妥善保管）。
           </div>
         </div>
         <button
@@ -184,12 +184,12 @@ export function DataBackupSettings({ restoreBlocked }: { restoreBlocked: boolean
               <br />
               {backupTime.format(new Date(preview.exportedAt))}（北京时间）
               <br />
-              任务 {preview.tasks} 项 · 回收站 {preview.trash} 项 · 草稿 {preview.drafts} 份 ·
+              任务 {preview.tasks} 项 · 笔记 {preview.notes ?? 0} 条（{preview.noteGroups ?? 0} 个分组） · 回收站 {preview.trash} 项 · 草稿 {preview.drafts} 份 ·
               重复规则 {preview.recurringRules} 条
             </p>
             <p id="dw-restore-backup-warning" style={{ margin: 0 }}>
               此操作会<strong>替换</strong>
-              当前账号下的任务、标签、草稿、重复规则、历史、番茄记录和回收站，不会合并；建议先导出一份当前备份留底。
+              当前账号下的任务、标签、笔记与分组、草稿、重复规则、历史、番茄记录和回收站，不会合并；建议先导出一份当前备份留底。
             </p>
             <div className="dw-modal-footer">
               <button

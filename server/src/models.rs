@@ -61,12 +61,21 @@ pub struct InviteCodeDto {
 
 // ---- Workspace Domain DTOs ----
 
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TrashKind {
+    Task,
+    Note,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct TagDto {
     pub id: String,
     pub name: String,
     pub color: String,
+    #[serde(default)]
+    pub parent_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -85,6 +94,8 @@ pub struct SubtaskDto {
     pub done: bool,
     pub completed_at: Option<String>,
     pub schedule: Option<SubtaskSchedule>,
+    #[serde(default)]
+    pub auto_completed_by_parent: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -103,9 +114,22 @@ pub struct TaskDto {
     pub date_start: String,
     pub date_end: String,
     pub subtasks: Vec<SubtaskDto>,
+    pub cancelled_at: Option<String>,
     pub deleted_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoRestartTaskInput {
+    pub task_id: String,
+    pub expected_updated_at: String,
+    pub mode: String,
+    pub date: String,
+    pub date_start: String,
+    pub date_end: String,
+    pub cancelled_at: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -160,6 +184,50 @@ pub struct SubtaskInput {
     pub text: String,
     #[serde(default)]
     pub done: bool,
+    #[serde(default)]
+    pub auto_completed_by_parent: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteGroupDto {
+    pub id: String,
+    pub name: String,
+    pub sort_order: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteDto {
+    pub id: String,
+    pub title: String,
+    pub content: String,
+    pub tag_id: String,
+    pub group_id: String,
+    pub pinned: bool,
+    pub linked_date: String,
+    pub deleted_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteInput {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub tag_id: String,
+    #[serde(default)]
+    pub group_id: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub linked_date: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -245,6 +313,8 @@ pub struct RecurringOccurrenceSubtaskDto {
     pub done: bool,
     #[serde(default)]
     pub completed_at: Option<String>,
+    #[serde(default)]
+    pub auto_completed_by_parent: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -361,6 +431,7 @@ impl RecurringOccurrenceDto {
                     text: sub.text.clone(),
                     done: false,
                     completed_at: None,
+                    auto_completed_by_parent: false,
                 })
                 .collect(),
         }
@@ -432,6 +503,9 @@ pub struct WorkspaceSnapshotDto {
     pub tasks: Vec<TaskDto>,
     pub trash: Vec<TaskDto>,
     pub drafts: Vec<DraftDto>,
+    pub note_groups: Vec<NoteGroupDto>,
+    pub notes: Vec<NoteDto>,
+    pub trashed_notes: Vec<NoteDto>,
     pub recurring_rules: Vec<RecurringRuleDto>,
     pub archived_recurring_rules: Vec<RecurringRuleDto>,
     pub settings: HashMap<String, String>,
@@ -507,6 +581,48 @@ pub struct BackupPreviewDto {
     pub trash: i64,
     pub drafts: usize,
     pub recurring_rules: usize,
+    pub notes: i64,
+    pub note_groups: usize,
+}
+
+pub fn validate_note_group_name(raw: &str) -> AppResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::Domain("分组名称不能为空".into()));
+    }
+    if trimmed.chars().count() > 32 {
+        return Err(AppError::Domain("分组名称最多 32 个字符".into()));
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn validate_note_linked_date(raw: &str) -> AppResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    validate_date(trimmed, "关联日期")?;
+    Ok(trimmed.to_string())
+}
+
+pub fn task_cancel_block_reason(task: &TaskDto) -> Option<&'static str> {
+    if task.deleted_at.is_some() {
+        return Some("找不到指定任务");
+    }
+    if task.cancelled_at.is_some() {
+        return Some("该任务已取消");
+    }
+    if task.done {
+        return Some("已完成任务不可取消，请先取消勾选完成");
+    }
+    let has_done_sub = task.subtasks.iter().any(|s| s.done);
+    let has_scheduled_sub = task.subtasks.iter().any(|s| s.schedule.is_some());
+    match (has_done_sub, has_scheduled_sub) {
+        (true, true) => Some("请先取消子任务的完成状态与时间安排"),
+        (true, false) => Some("请先取消子任务的完成状态"),
+        (false, true) => Some("请先取消子任务的时间安排"),
+        (false, false) => None,
+    }
 }
 
 // ---- Shared Normalization & Rule Evaluation Helpers (Engine-Agnostic!) ----

@@ -7,6 +7,7 @@ interface FluentTimeFieldProps {
   edge?: TimeRangeEdge;
   allowMidnight?: boolean;
   ariaLabel?: string;
+  disabled?: boolean;
   onChange: (nextClock: string) => void;
 }
 
@@ -15,6 +16,7 @@ export function FluentTimeField({
   edge = "start",
   allowMidnight = false,
   ariaLabel,
+  disabled = false,
   onChange,
 }: FluentTimeFieldProps) {
   const [draft, setDraft] = useState(value);
@@ -45,6 +47,7 @@ export function FluentTimeField({
         inputMode="numeric"
         autoComplete="off"
         maxLength={5}
+        disabled={disabled}
         value={draft}
         aria-label={ariaLabel ?? (edge === "start" ? "开始时间" : "结束时间")}
         placeholder="HH:MM"
@@ -71,15 +74,18 @@ export function FluentTimeField({
       />
 
       <TimeWheelTrigger
-        active={open}
+        active={open && !disabled}
+        disabled={disabled}
         controlsId={popoverId}
         label={edge === "start" ? "选择开始时间" : "选择结束时间"}
-        onToggle={() => setOpen((v) => !v)}
+        onToggle={() => {
+          if (!disabled) setOpen((v) => !v);
+        }}
       />
 
       <TimeWheelPopover
         id={popoverId}
-        open={open}
+        open={open && !disabled}
         edge={edge}
         value={value}
         allowMidnightEnd={allowMidnight}

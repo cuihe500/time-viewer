@@ -164,6 +164,7 @@ test("quick-capture directive toggles replace sibling chips, toggle off active c
     timeToken: "10:30",
     durationToken: "45m",
     isP1: true,
+    isP2: false,
     isFlex: false,
     tagId: "work",
   });

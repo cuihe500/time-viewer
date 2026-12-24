@@ -7,6 +7,7 @@ interface IconRailProps {
   activeModule: AppModule;
   draftsOpen: boolean;
   totalTasksCount: number;
+  notesCount: number;
   draftsCount: number;
   trashCount: number;
   themeMode: ThemeMode;
@@ -21,6 +22,7 @@ export function IconRail({
   activeModule,
   draftsOpen,
   totalTasksCount,
+  notesCount,
   draftsCount,
   trashCount,
   themeMode,
@@ -51,6 +53,24 @@ export function IconRail({
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
             <rect x="3" y="4" width="18" height="16" rx="2" />
             <path d="M9 4v16" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          aria-label="便签"
+          onClick={() => onSelectModule("notes")}
+          className={`dw-rail-btn${activeModule === "notes" && !draftsOpen ? " is-active" : ""}`}
+          {...tip("便签", { sub: notesCount > 0 ? `${notesCount} 条便签` : "想法 · 纪要 · 复盘", side: "right" })}
+        >
+          {activeModule === "notes" && !draftsOpen && <span className="dw-rail-pill" />}
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M6 4h9l5 5v11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"
+            />
+            <path strokeLinecap="round" strokeLinejoin="round" d="M14 4v5h5M8.5 13h7M8.5 16.5h4.5" />
           </svg>
         </button>
 

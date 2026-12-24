@@ -19,14 +19,15 @@ use crate::domain::{
 use crate::error::{AppError, AppResult};
 use crate::holiday_calendar::{Annual, CalendarState, Snapshot as HolidaySnapshot};
 use crate::models::{
-    normalize_task_input, subtask_date_fits, validate_subtask_schedule, BackupCell, DraftDto,
-    DraftInput, InviteCodeDto, PomodoroDailyStatDto, PomodoroScope, PomodoroSession,
-    PomodoroTargetStat, SubtaskDto, SubtaskInput, SubtaskSchedule, TagDto, TaskDto, TaskInput,
-    TaskScheduleChange, UserDto, UserRecord, WorkspaceBackup, WorkspaceSnapshotDto, DEFAULT_TAGS,
-    DEFAULT_UI_SETTINGS,
+    normalize_task_input, subtask_date_fits, task_cancel_block_reason, validate_subtask_schedule,
+    BackupCell, DraftDto, DraftInput, InviteCodeDto, PomodoroDailyStatDto, PomodoroScope,
+    PomodoroSession, PomodoroTargetStat, SubtaskDto, SubtaskInput, SubtaskSchedule, TagDto,
+    TaskDto, TaskInput, TaskScheduleChange, TrashKind, UndoRestartTaskInput, UserDto, UserRecord,
+    WorkspaceBackup, WorkspaceSnapshotDto, DEFAULT_TAGS, DEFAULT_UI_SETTINGS,
 };
 
 const PG_MIGRATION_0001: &str = include_str!("../../migrations/pg/0001_init.sql");
+const PG_MIGRATION_0002: &str = include_str!("../../migrations/pg/0002_upstream_parity.sql");
 
 pub struct PgStorage {
     pub(super) pool: PgPool,
@@ -49,21 +50,25 @@ impl PgStorage {
 
     async fn run_migrations(pool: &PgPool) -> AppResult<()> {
         let mut tx = pool.begin().await?;
-        // Execute DDL statements cleanly one by one.
-        for stmt in PG_MIGRATION_0001.split(';') {
-            let trimmed = stmt.trim();
-            if trimmed.is_empty()
-                || trimmed
-                    .lines()
-                    .all(|line| line.trim().is_empty() || line.trim().starts_with("--"))
-            {
-                continue;
+        for (version, sql) in [(1_i32, PG_MIGRATION_0001), (2_i32, PG_MIGRATION_0002)] {
+            for stmt in sql.split(';') {
+                let trimmed = stmt.trim();
+                if trimmed.is_empty()
+                    || trimmed
+                        .lines()
+                        .all(|line| line.trim().is_empty() || line.trim().starts_with("--"))
+                {
+                    continue;
+                }
+                sqlx::query(trimmed).execute(&mut *tx).await?;
             }
-            sqlx::query(trimmed).execute(&mut *tx).await?;
-        }
-        sqlx::query("INSERT INTO tv_schema_migrations (version) VALUES (1) ON CONFLICT DO NOTHING")
+            sqlx::query(
+                "INSERT INTO tv_schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING",
+            )
+            .bind(version)
             .execute(&mut *tx)
             .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -583,6 +588,9 @@ impl PgStorage {
             tasks: self.list_tasks(user_id, false).await?,
             trash: self.list_tasks(user_id, true).await?,
             drafts: self.list_drafts(user_id).await?,
+            note_groups: self.list_note_groups(user_id).await?,
+            notes: self.list_notes(user_id, false).await?,
+            trashed_notes: self.list_notes(user_id, true).await?,
             recurring_rules: self.list_recurring_rules(user_id).await?,
             archived_recurring_rules: self.list_archived_recurring_rules(user_id).await?,
             settings: self.list_ui_settings(user_id).await?,
@@ -593,7 +601,7 @@ impl PgStorage {
 
     pub async fn list_tags(&self, user_id: Uuid) -> AppResult<Vec<TagDto>> {
         let rows = sqlx::query(
-            "SELECT id, name, color FROM tv_tags WHERE user_id = $1 ORDER BY sort_order ASC, created_at ASC",
+            "SELECT id, name, color, parent_id FROM tv_tags WHERE user_id = $1 ORDER BY sort_order ASC, created_at ASC",
         )
         .bind(user_id)
         .fetch_all(&self.pool)
@@ -604,13 +612,19 @@ impl PgStorage {
                 id: r.get(0),
                 name: r.get(1),
                 color: r.get(2),
+                parent_id: r.get(3),
             })
             .collect())
     }
 
-    pub async fn create_tag(&self, user_id: Uuid, name: &str, color: &str) -> AppResult<TagDto> {
+    pub async fn create_tag(
+        &self,
+        user_id: Uuid,
+        name: &str,
+        color: &str,
+        parent_id: Option<&str>,
+    ) -> AppResult<TagDto> {
         let clean_name = validate_tag_name(name)?;
-        let parsed_color = TagColor::parse(color)?;
         let exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM tv_tags WHERE user_id = $1 AND LOWER(name) = LOWER($2))",
         )
@@ -621,6 +635,29 @@ impl PgStorage {
         if exists {
             return Err(AppError::Domain(format!("标签「{clean_name}」已存在")));
         }
+
+        let clean_parent = parent_id.map(str::trim).unwrap_or("");
+        let resolved_color = if !clean_parent.is_empty() {
+            let parent_row = sqlx::query(
+                "SELECT parent_id, color FROM tv_tags WHERE user_id = $1 AND id = $2",
+            )
+            .bind(user_id)
+            .bind(clean_parent)
+            .fetch_optional(&self.pool)
+            .await?;
+            let Some(parent_row) = parent_row else {
+                return Err(AppError::NotFound("找不到指定的父标签".into()));
+            };
+            let parent_parent_id: String = parent_row.get(0);
+            let parent_color: String = parent_row.get(1);
+            if !parent_parent_id.is_empty() {
+                return Err(AppError::Domain("二级标签下不能再创建子标签".into()));
+            }
+            parent_color
+        } else {
+            TagColor::parse(color)?.as_str().to_string()
+        };
+
         let next_order: i64 = sqlx::query_scalar(
             "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM tv_tags WHERE user_id = $1",
         )
@@ -629,21 +666,23 @@ impl PgStorage {
         .await?;
         let id = format!("tg-{}", Uuid::new_v4());
         sqlx::query(
-            "INSERT INTO tv_tags (user_id, id, name, color, sort_order, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO tv_tags (user_id, id, name, color, sort_order, created_at, parent_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(user_id)
         .bind(&id)
         .bind(&clean_name)
-        .bind(parsed_color.as_str())
+        .bind(&resolved_color)
         .bind(next_order)
         .bind(now_rfc3339())
+        .bind(clean_parent)
         .execute(&self.pool)
         .await?;
         Ok(TagDto {
             id,
             name: clean_name,
-            color: parsed_color.as_str().to_string(),
+            color: resolved_color,
+            parent_id: clean_parent.to_string(),
         })
     }
 
@@ -653,19 +692,19 @@ impl PgStorage {
         tag_id: &str,
         name: &str,
         color: &str,
+        parent_id: Option<&str>,
     ) -> AppResult<TagDto> {
         let clean_name = validate_tag_name(name)?;
-        let parsed_color = TagColor::parse(color)?;
-        let found: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM tv_tags WHERE user_id = $1 AND id = $2)",
+        let existing_parent: Option<String> = sqlx::query_scalar(
+            "SELECT parent_id FROM tv_tags WHERE user_id = $1 AND id = $2",
         )
         .bind(user_id)
         .bind(tag_id)
-        .fetch_one(&self.pool)
+        .fetch_optional(&self.pool)
         .await?;
-        if !found {
+        let Some(existing_parent_id) = existing_parent else {
             return Err(AppError::NotFound("找不到指定标签".into()));
-        }
+        };
         let conflict: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM tv_tags WHERE user_id = $1 AND LOWER(name) = LOWER($2) AND id != $3)",
         )
@@ -677,52 +716,161 @@ impl PgStorage {
         if conflict {
             return Err(AppError::Domain(format!("标签「{clean_name}」已存在")));
         }
-        sqlx::query("UPDATE tv_tags SET name = $1, color = $2 WHERE user_id = $3 AND id = $4")
-            .bind(&clean_name)
-            .bind(parsed_color.as_str())
+
+        let final_parent_id = match parent_id {
+            Some(raw) => raw.trim().to_string(),
+            None => existing_parent_id,
+        };
+        if final_parent_id == tag_id {
+            return Err(AppError::Domain("标签不能将自身设为父标签".into()));
+        }
+
+        let resolved_color = if !final_parent_id.is_empty() {
+            let has_children: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM tv_tags WHERE user_id = $1 AND parent_id = $2)",
+            )
             .bind(user_id)
             .bind(tag_id)
-            .execute(&self.pool)
+            .fetch_one(&self.pool)
             .await?;
+            if has_children {
+                return Err(AppError::Domain(
+                    "该标签下已有二级标签，无法转为二级标签".into(),
+                ));
+            }
+            let parent_row = sqlx::query(
+                "SELECT parent_id, color FROM tv_tags WHERE user_id = $1 AND id = $2",
+            )
+            .bind(user_id)
+            .bind(&final_parent_id)
+            .fetch_optional(&self.pool)
+            .await?;
+            let Some(parent_row) = parent_row else {
+                return Err(AppError::NotFound("找不到指定的父标签".into()));
+            };
+            let parent_parent_id: String = parent_row.get(0);
+            let parent_color: String = parent_row.get(1);
+            if !parent_parent_id.is_empty() {
+                return Err(AppError::Domain("不能将标签移动到二级标签下".into()));
+            }
+            parent_color
+        } else {
+            TagColor::parse(color)?.as_str().to_string()
+        };
+
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "UPDATE tv_tags SET name = $1, color = $2, parent_id = $3 WHERE user_id = $4 AND id = $5",
+        )
+        .bind(&clean_name)
+        .bind(&resolved_color)
+        .bind(&final_parent_id)
+        .bind(user_id)
+        .bind(tag_id)
+        .execute(&mut *tx)
+        .await?;
+        if final_parent_id.is_empty() {
+            sqlx::query(
+                "UPDATE tv_tags SET color = $1 WHERE user_id = $2 AND parent_id = $3",
+            )
+            .bind(&resolved_color)
+            .bind(user_id)
+            .bind(tag_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
         Ok(TagDto {
             id: tag_id.to_string(),
             name: clean_name,
-            color: parsed_color.as_str().to_string(),
+            color: resolved_color,
+            parent_id: final_parent_id,
         })
     }
 
     pub async fn delete_tag(&self, user_id: Uuid, tag_id: &str) -> AppResult<()> {
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tv_tags WHERE user_id = $1")
-            .bind(user_id)
-            .fetch_one(&self.pool)
-            .await?;
-        if count <= 1 {
-            return Err(AppError::Domain("至少保留 1 个任务标签".into()));
-        }
         let mut tx = self.pool.begin().await?;
-        let res = sqlx::query("DELETE FROM tv_tags WHERE user_id = $1 AND id = $2")
-            .bind(user_id)
-            .bind(tag_id)
-            .execute(&mut *tx)
-            .await?;
-        if res.rows_affected() == 0 {
+        let parent_id: Option<String> = sqlx::query_scalar(
+            "SELECT parent_id FROM tv_tags WHERE user_id = $1 AND id = $2",
+        )
+        .bind(user_id)
+        .bind(tag_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(parent_id) = parent_id else {
             return Err(AppError::NotFound("找不到指定标签".into()));
+        };
+
+        let total_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tv_tags WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&mut *tx)
+            .await?;
+
+        if !parent_id.is_empty() {
+            if total_count <= 1 {
+                return Err(AppError::Domain("至少保留 1 个任务标签".into()));
+            }
+            let parent_exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM tv_tags WHERE user_id = $1 AND id = $2)",
+            )
+            .bind(user_id)
+            .bind(&parent_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            let fallback_tag_id = if parent_exists {
+                parent_id.as_str()
+            } else {
+                ""
+            };
+            sqlx::query("DELETE FROM tv_tags WHERE user_id = $1 AND id = $2")
+                .bind(user_id)
+                .bind(tag_id)
+                .execute(&mut *tx)
+                .await?;
+            for table in ["tv_tasks", "tv_drafts", "tv_notes", "tv_recurring_rules"] {
+                sqlx::query(&format!(
+                    "UPDATE {table} SET tag_id = $1 WHERE user_id = $2 AND tag_id = $3"
+                ))
+                .bind(fallback_tag_id)
+                .bind(user_id)
+                .bind(tag_id)
+                .execute(&mut *tx)
+                .await?;
+            }
+        } else {
+            let child_ids: Vec<String> = sqlx::query_scalar(
+                "SELECT id FROM tv_tags WHERE user_id = $1 AND parent_id = $2",
+            )
+            .bind(user_id)
+            .bind(tag_id)
+            .fetch_all(&mut *tx)
+            .await?;
+            let remove_count = 1 + child_ids.len() as i64;
+            if total_count <= remove_count {
+                return Err(AppError::Domain("至少保留 1 个任务标签".into()));
+            }
+            sqlx::query("DELETE FROM tv_tags WHERE user_id = $1 AND parent_id = $2")
+                .bind(user_id)
+                .bind(tag_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM tv_tags WHERE user_id = $1 AND id = $2")
+                .bind(user_id)
+                .bind(tag_id)
+                .execute(&mut *tx)
+                .await?;
+            for removed_id in std::iter::once(tag_id).chain(child_ids.iter().map(String::as_str)) {
+                for table in ["tv_tasks", "tv_drafts", "tv_notes", "tv_recurring_rules"] {
+                    sqlx::query(&format!(
+                        "UPDATE {table} SET tag_id = '' WHERE user_id = $1 AND tag_id = $2"
+                    ))
+                    .bind(user_id)
+                    .bind(removed_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+            }
         }
-        sqlx::query("UPDATE tv_tasks SET tag_id = '' WHERE user_id = $1 AND tag_id = $2")
-            .bind(user_id)
-            .bind(tag_id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("UPDATE tv_drafts SET tag_id = '' WHERE user_id = $1 AND tag_id = $2")
-            .bind(user_id)
-            .bind(tag_id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("UPDATE tv_recurring_rules SET tag_id = '' WHERE user_id = $1 AND tag_id = $2")
-            .bind(user_id)
-            .bind(tag_id)
-            .execute(&mut *tx)
-            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -731,7 +879,7 @@ impl PgStorage {
 
     async fn load_subtasks_map(&self, user_id: Uuid) -> AppResult<HashMap<String, Vec<SubtaskDto>>> {
         let rows = sqlx::query(
-            "SELECT id, text, done, completed_at, scheduled_date, scheduled_start_min, scheduled_duration, task_id
+            "SELECT id, text, done, completed_at, scheduled_date, scheduled_start_min, scheduled_duration, auto_completed_by_parent, task_id
              FROM tv_task_subtasks WHERE user_id = $1 ORDER BY sort_order ASC, id ASC",
         )
         .bind(user_id)
@@ -739,7 +887,7 @@ impl PgStorage {
         .await?;
         let mut map: HashMap<String, Vec<SubtaskDto>> = HashMap::new();
         for r in rows {
-            let task_id: String = r.get(7);
+            let task_id: String = r.get(8);
             let schedule = r.get::<Option<String>, _>(4).map(|date| SubtaskSchedule {
                 date,
                 start_min: r.get(5),
@@ -751,6 +899,7 @@ impl PgStorage {
                 done: r.get(2),
                 completed_at: r.get(3),
                 schedule,
+                auto_completed_by_parent: r.get(7),
             });
         }
         Ok(map)
@@ -762,7 +911,7 @@ impl PgStorage {
         task_id: &str,
     ) -> AppResult<Vec<SubtaskDto>> {
         let rows = sqlx::query(
-            "SELECT id, text, done, completed_at, scheduled_date, scheduled_start_min, scheduled_duration
+            "SELECT id, text, done, completed_at, scheduled_date, scheduled_start_min, scheduled_duration, auto_completed_by_parent
              FROM tv_task_subtasks WHERE user_id = $1 AND task_id = $2 ORDER BY sort_order ASC, id ASC",
         )
         .bind(user_id)
@@ -781,6 +930,7 @@ impl PgStorage {
                     start_min: r.get(5),
                     duration: r.get(6),
                 }),
+                auto_completed_by_parent: r.get(7),
             })
             .collect())
     }
@@ -792,7 +942,7 @@ impl PgStorage {
     ) -> AppResult<TaskDto> {
         let subtasks = Self::load_task_subtasks_tx(tx, user_id, task_id).await?;
         let row = sqlx::query(
-            "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, deleted_at, created_at, updated_at
+            "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, cancelled_at, deleted_at, created_at, updated_at
              FROM tv_tasks WHERE user_id = $1 AND id = $2",
         )
         .bind(user_id)
@@ -814,19 +964,20 @@ impl PgStorage {
             date_start: row.get(10),
             date_end: row.get(11),
             subtasks,
-            deleted_at: row.get(12),
-            created_at: row.get(13),
-            updated_at: row.get(14),
+            cancelled_at: row.get(12),
+            deleted_at: row.get(13),
+            created_at: row.get(14),
+            updated_at: row.get(15),
         })
     }
 
     pub async fn list_tasks(&self, user_id: Uuid, deleted_only: bool) -> AppResult<Vec<TaskDto>> {
         let mut subtasks_map = self.load_subtasks_map(user_id).await?;
         let sql = if deleted_only {
-            "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, deleted_at, created_at, updated_at
+            "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, cancelled_at, deleted_at, created_at, updated_at
              FROM tv_tasks WHERE user_id = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC"
         } else {
-            "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, deleted_at, created_at, updated_at
+            "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, cancelled_at, deleted_at, created_at, updated_at
              FROM tv_tasks WHERE user_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC"
         };
         let rows = sqlx::query(sql).bind(user_id).fetch_all(&self.pool).await?;
@@ -848,9 +999,10 @@ impl PgStorage {
                     duration: r.get(9),
                     date_start: r.get(10),
                     date_end: r.get(11),
-                    deleted_at: r.get(12),
-                    created_at: r.get(13),
-                    updated_at: r.get(14),
+                    cancelled_at: r.get(12),
+                    deleted_at: r.get(13),
+                    created_at: r.get(14),
+                    updated_at: r.get(15),
                 }
             })
             .collect())
@@ -863,6 +1015,78 @@ impl PgStorage {
         Ok(task)
     }
 
+    async fn write_subtask_done_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        user_id: Uuid,
+        task_id: &str,
+        subtask_id: &str,
+        done: bool,
+        now: &str,
+    ) -> AppResult<()> {
+        sqlx::query(
+            "UPDATE tv_task_subtasks
+             SET done = $1,
+                 completed_at = CASE WHEN done != $1 THEN $2 ELSE completed_at END,
+                 auto_completed_by_parent = FALSE
+             WHERE user_id = $3 AND task_id = $4 AND id = $5",
+        )
+        .bind(done)
+        .bind(done.then_some(now))
+        .bind(user_id)
+        .bind(task_id)
+        .bind(subtask_id)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
+    async fn cascade_parent_done_to_subtasks_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        user_id: Uuid,
+        task_id: &str,
+        parent_done: bool,
+        skip_ids: &HashSet<String>,
+        now: &str,
+    ) -> AppResult<()> {
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM tv_task_subtasks WHERE user_id = $1 AND task_id = $2",
+        )
+        .bind(user_id)
+        .bind(task_id)
+        .fetch_all(&mut **tx)
+        .await?;
+        for id in ids {
+            if skip_ids.contains(&id) {
+                continue;
+            }
+            if parent_done {
+                sqlx::query(
+                    "UPDATE tv_task_subtasks
+                     SET done = TRUE, completed_at = $1, auto_completed_by_parent = TRUE
+                     WHERE user_id = $2 AND task_id = $3 AND id = $4 AND done = FALSE",
+                )
+                .bind(now)
+                .bind(user_id)
+                .bind(task_id)
+                .bind(&id)
+                .execute(&mut **tx)
+                .await?;
+            } else {
+                sqlx::query(
+                    "UPDATE tv_task_subtasks
+                     SET done = FALSE, completed_at = NULL, auto_completed_by_parent = FALSE
+                     WHERE user_id = $1 AND task_id = $2 AND id = $3 AND auto_completed_by_parent = TRUE",
+                )
+                .bind(user_id)
+                .bind(task_id)
+                .bind(&id)
+                .execute(&mut **tx)
+                .await?;
+            }
+        }
+        Ok(())
+    }
+
     async fn sync_subtasks_tx(
         tx: &mut Transaction<'_, Postgres>,
         user_id: Uuid,
@@ -870,11 +1094,14 @@ impl PgStorage {
         input: Vec<SubtaskInput>,
         changed_done: Option<&[String]>,
         clear_conflicts: bool,
+        parent_done_transition: Option<bool>,
         now: &str,
     ) -> AppResult<()> {
         let task = Self::read_task_tx(tx, user_id, task_id).await?;
         let mut kept = HashSet::new();
-        let existing: HashSet<_> = task.subtasks.iter().map(|s| s.id.as_str()).collect();
+        let mut explicit_ids = HashSet::new();
+        let existing_map: HashMap<&str, &SubtaskDto> =
+            task.subtasks.iter().map(|s| (s.id.as_str(), s)).collect();
         let changed_done = changed_done.map(|ids| ids.iter().collect::<HashSet<_>>());
         for (order, sub) in input.into_iter().enumerate() {
             let text = sub.text.trim();
@@ -888,7 +1115,7 @@ impl PgStorage {
             if !kept.insert(id.clone()) {
                 return Err(AppError::Schema(format!("重复的子任务 ID：{id}")));
             }
-            if existing.contains(id.as_str()) {
+            if let Some(old) = existing_map.get(id.as_str()) {
                 sqlx::query(
                     "UPDATE tv_task_subtasks SET text = $1, sort_order = $2
                      WHERE user_id = $3 AND task_id = $4 AND id = $5",
@@ -900,23 +1127,19 @@ impl PgStorage {
                 .bind(&id)
                 .execute(&mut **tx)
                 .await?;
-                if changed_done.as_ref().map_or(true, |ids| ids.contains(&id)) {
-                    sqlx::query(
-                        "UPDATE tv_task_subtasks SET done = $1, completed_at = $2
-                         WHERE user_id = $3 AND task_id = $4 AND id = $5 AND done != $1",
-                    )
-                    .bind(sub.done)
-                    .bind(sub.done.then_some(now))
-                    .bind(user_id)
-                    .bind(task_id)
-                    .bind(&id)
-                    .execute(&mut **tx)
-                    .await?;
+                let explicit_done = match &changed_done {
+                    Some(ids) => ids.contains(&id),
+                    None => sub.done != old.done,
+                };
+                if explicit_done {
+                    Self::write_subtask_done_tx(tx, user_id, task_id, &id, sub.done, now).await?;
+                    explicit_ids.insert(id.clone());
                 }
             } else {
+                let auto_by_parent = sub.done && task.done && sub.auto_completed_by_parent;
                 sqlx::query(
-                    "INSERT INTO tv_task_subtasks (user_id, id, task_id, text, done, sort_order, completed_at)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                    "INSERT INTO tv_task_subtasks (user_id, id, task_id, text, done, sort_order, completed_at, auto_completed_by_parent)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
                 )
                 .bind(user_id)
                 .bind(&id)
@@ -925,8 +1148,10 @@ impl PgStorage {
                 .bind(sub.done)
                 .bind(order as i64)
                 .bind(sub.done.then_some(now))
+                .bind(auto_by_parent)
                 .execute(&mut **tx)
                 .await?;
+                explicit_ids.insert(id.clone());
             }
         }
         let mut conflicts = Vec::new();
@@ -975,6 +1200,17 @@ impl PgStorage {
                 conflicts.join("、")
             )));
         }
+        if let Some(parent_done) = parent_done_transition {
+            Self::cascade_parent_done_to_subtasks_tx(
+                tx,
+                user_id,
+                task_id,
+                parent_done,
+                &explicit_ids,
+                now,
+            )
+            .await?;
+        }
         Ok(())
     }
 
@@ -988,8 +1224,8 @@ impl PgStorage {
         let norm = normalize_task_input(input)?;
         let id = format!("t-{}", Uuid::new_v4());
         sqlx::query(
-            "INSERT INTO tv_tasks (user_id, id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, deleted_at, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NULL, $14, $15)",
+            "INSERT INTO tv_tasks (user_id, id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, cancelled_at, deleted_at, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NULL, NULL, $14, $15)",
         )
         .bind(user_id)
         .bind(&id)
@@ -1008,7 +1244,7 @@ impl PgStorage {
         .bind(now)
         .execute(&mut **tx)
         .await?;
-        Self::sync_subtasks_tx(tx, user_id, &id, norm.subtasks, None, false, now).await?;
+        Self::sync_subtasks_tx(tx, user_id, &id, norm.subtasks, None, false, None, now).await?;
         if let Some(draft_id) = from_draft_id {
             let res = sqlx::query("DELETE FROM tv_drafts WHERE user_id = $1 AND id = $2")
                 .bind(user_id)
@@ -1032,11 +1268,19 @@ impl PgStorage {
         let changed_done = input.changed_subtask_done_ids.take();
         let clear_conflicts = input.clear_conflicting_subtask_schedules;
         let norm = normalize_task_input(input)?;
+        let existing = Self::read_task_tx(tx, user_id, task_id).await?;
+        if existing.deleted_at.is_some() {
+            return Err(AppError::NotFound("找不到可编辑的任务".into()));
+        }
+        if existing.cancelled_at.is_some() {
+            return Err(AppError::Domain("已取消的任务不可编辑，请先重启任务".into()));
+        }
+        let parent_done_transition = (existing.done != norm.done).then_some(norm.done);
         let res = sqlx::query(
             "UPDATE tv_tasks
              SET title = $3, note = $4, mode = $5, tag_id = $6, priority = $7, done = $8,
                  date = $9, start_min = $10, duration = $11, date_start = $12, date_end = $13, updated_at = $14
-             WHERE user_id = $1 AND id = $2 AND deleted_at IS NULL",
+             WHERE user_id = $1 AND id = $2 AND deleted_at IS NULL AND cancelled_at IS NULL",
         )
         .bind(user_id)
         .bind(task_id)
@@ -1064,10 +1308,161 @@ impl PgStorage {
             norm.subtasks,
             changed_done.as_deref(),
             clear_conflicts,
+            parent_done_transition,
             now,
         )
         .await?;
         Self::read_task_tx(tx, user_id, task_id).await
+    }
+
+    pub async fn cancel_task(&self, user_id: Uuid, task_id: &str) -> AppResult<TaskDto> {
+        let now = now_rfc3339();
+        let mut tx = self.pool.begin().await?;
+        let task = Self::read_task_tx(&mut tx, user_id, task_id).await?;
+        if task.deleted_at.is_some() {
+            return Err(AppError::NotFound("找不到指定任务".into()));
+        }
+        if let Some(reason) = task_cancel_block_reason(&task) {
+            return Err(AppError::Domain(reason.into()));
+        }
+        sqlx::query(
+            "UPDATE tv_tasks SET cancelled_at = $3, updated_at = $3
+             WHERE user_id = $1 AND id = $2 AND deleted_at IS NULL AND cancelled_at IS NULL",
+        )
+        .bind(user_id)
+        .bind(task_id)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+        let saved = Self::read_task_tx(&mut tx, user_id, task_id).await?;
+        tx.commit().await?;
+        Ok(saved)
+    }
+
+    pub async fn undo_cancel_task(
+        &self,
+        user_id: Uuid,
+        task_id: &str,
+        expected_updated_at: Option<&str>,
+    ) -> AppResult<TaskDto> {
+        let now = now_rfc3339();
+        let mut tx = self.pool.begin().await?;
+        let task = Self::read_task_tx(&mut tx, user_id, task_id).await?;
+        if task.deleted_at.is_some() {
+            return Err(AppError::NotFound("找不到指定任务".into()));
+        }
+        if task.cancelled_at.is_none() {
+            return Err(AppError::Domain("该任务未处于已取消状态".into()));
+        }
+        if let Some(expected) = expected_updated_at {
+            if task.updated_at != expected {
+                return Err(AppError::Domain("任务已变更，无法撤销取消".into()));
+            }
+        }
+        sqlx::query(
+            "UPDATE tv_tasks SET cancelled_at = NULL, updated_at = $3
+             WHERE user_id = $1 AND id = $2 AND deleted_at IS NULL AND cancelled_at IS NOT NULL",
+        )
+        .bind(user_id)
+        .bind(task_id)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+        let saved = Self::read_task_tx(&mut tx, user_id, task_id).await?;
+        tx.commit().await?;
+        Ok(saved)
+    }
+
+    pub async fn restart_task(&self, user_id: Uuid, task_id: &str) -> AppResult<TaskDto> {
+        let today = shanghai_today_str();
+        let _ = validate_date(&today, "当前日期")?;
+        let now = now_rfc3339();
+        let mut tx = self.pool.begin().await?;
+        let task = Self::read_task_tx(&mut tx, user_id, task_id).await?;
+        if task.deleted_at.is_some() {
+            return Err(AppError::NotFound("找不到指定任务".into()));
+        }
+        if task.cancelled_at.is_none() {
+            return Err(AppError::Domain("该任务未处于已取消状态".into()));
+        }
+        let expired = (task.mode == "timeline" && task.date.as_str() < today.as_str())
+            || (task.mode == "flex" && task.date_end.as_str() < today.as_str());
+        let (next_mode, next_date, next_date_start, next_date_end) = if expired {
+            (
+                "pool".to_string(),
+                task.date.clone(),
+                task.date.clone(),
+                task.date.clone(),
+            )
+        } else {
+            (
+                task.mode.clone(),
+                task.date.clone(),
+                task.date_start.clone(),
+                task.date_end.clone(),
+            )
+        };
+        sqlx::query(
+            "UPDATE tv_tasks
+             SET cancelled_at = NULL, done = FALSE, mode = $3, date = $4, date_start = $5, date_end = $6, updated_at = $7
+             WHERE user_id = $1 AND id = $2 AND deleted_at IS NULL AND cancelled_at IS NOT NULL",
+        )
+        .bind(user_id)
+        .bind(task_id)
+        .bind(&next_mode)
+        .bind(&next_date)
+        .bind(&next_date_start)
+        .bind(&next_date_end)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+        let saved = Self::read_task_tx(&mut tx, user_id, task_id).await?;
+        tx.commit().await?;
+        Ok(saved)
+    }
+
+    pub async fn undo_restart_task(
+        &self,
+        user_id: Uuid,
+        input: UndoRestartTaskInput,
+    ) -> AppResult<TaskDto> {
+        let mode = ScheduleMode::parse(&input.mode)?;
+        let _ = validate_date(&input.date, "任务日期")?;
+        let _ = validate_date(&input.date_start, "开始日期")?;
+        let _ = validate_date(&input.date_end, "结束日期")?;
+        if chrono::DateTime::parse_from_rfc3339(&input.cancelled_at).is_err() {
+            return Err(AppError::Schema("取消时间格式无效".into()));
+        }
+        let now = now_rfc3339();
+        let mut tx = self.pool.begin().await?;
+        let task = Self::read_task_tx(&mut tx, user_id, &input.task_id).await?;
+        if task.deleted_at.is_some() {
+            return Err(AppError::NotFound("找不到指定任务".into()));
+        }
+        if task.cancelled_at.is_some() || task.updated_at != input.expected_updated_at {
+            return Err(AppError::Domain("任务已变更，无法撤销重启".into()));
+        }
+        if let Some(reason) = task_cancel_block_reason(&task) {
+            return Err(AppError::Domain(reason.into()));
+        }
+        sqlx::query(
+            "UPDATE tv_tasks
+             SET cancelled_at = $3, mode = $4, date = $5, date_start = $6, date_end = $7, updated_at = $8
+             WHERE user_id = $1 AND id = $2 AND deleted_at IS NULL AND cancelled_at IS NULL",
+        )
+        .bind(user_id)
+        .bind(&input.task_id)
+        .bind(&input.cancelled_at)
+        .bind(mode.as_str())
+        .bind(&input.date)
+        .bind(&input.date_start)
+        .bind(&input.date_end)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+        let saved = Self::read_task_tx(&mut tx, user_id, &input.task_id).await?;
+        tx.commit().await?;
+        Ok(saved)
     }
 
     pub async fn create_task(
@@ -1112,6 +1507,9 @@ impl PgStorage {
                     change.task_id
                 )));
             }
+            if current.cancelled_at.is_some() {
+                return Err(AppError::Domain("已取消的任务不可编辑，请先重启任务".into()));
+            }
             if current.updated_at != change.expected_updated_at {
                 return Err(AppError::Domain(format!(
                     "「{}」已变更，请刷新后重试",
@@ -1138,6 +1536,7 @@ impl PgStorage {
                         id: Some(subtask.id.clone()),
                         text: subtask.text.clone(),
                         done: subtask.done,
+                        auto_completed_by_parent: subtask.auto_completed_by_parent,
                     })
                     .collect(),
                 changed_subtask_done_ids: Some(Vec::new()),
@@ -1161,6 +1560,9 @@ impl PgStorage {
         if task.deleted_at.is_some() {
             return Err(AppError::NotFound("找不到可编辑的任务".into()));
         }
+        if task.cancelled_at.is_some() {
+            return Err(AppError::Domain("已取消的任务不可编辑，请先重启任务".into()));
+        }
         let sub = task
             .subtasks
             .iter()
@@ -1171,17 +1573,7 @@ impl PgStorage {
             return Ok(task);
         }
         let now = now_rfc3339();
-        sqlx::query(
-            "UPDATE tv_task_subtasks SET done = $1, completed_at = $2
-             WHERE user_id = $3 AND task_id = $4 AND id = $5 AND done != $1",
-        )
-        .bind(done)
-        .bind(done.then_some(&now))
-        .bind(user_id)
-        .bind(task_id)
-        .bind(subtask_id)
-        .execute(&mut *tx)
-        .await?;
+        Self::write_subtask_done_tx(&mut tx, user_id, task_id, subtask_id, done, &now).await?;
         sqlx::query("UPDATE tv_tasks SET updated_at = $1 WHERE user_id = $2 AND id = $3")
             .bind(&now)
             .bind(user_id)
@@ -1204,6 +1596,9 @@ impl PgStorage {
         let task = Self::read_task_tx(&mut tx, user_id, task_id).await?;
         if task.deleted_at.is_some() {
             return Err(AppError::NotFound("找不到可编辑的任务".into()));
+        }
+        if task.cancelled_at.is_some() {
+            return Err(AppError::Domain("已取消的任务不可编辑，请先重启任务".into()));
         }
         let sub = task
             .subtasks
@@ -1296,25 +1691,36 @@ impl PgStorage {
         Ok(())
     }
 
-    pub async fn empty_trash(&self, user_id: Uuid) -> AppResult<usize> {
-        let res = sqlx::query("DELETE FROM tv_tasks WHERE user_id = $1 AND deleted_at IS NOT NULL")
-            .bind(user_id)
-            .execute(&self.pool)
-            .await?;
+    pub async fn empty_trash(&self, user_id: Uuid, kind: TrashKind) -> AppResult<usize> {
+        let sql = match kind {
+            TrashKind::Task => "DELETE FROM tv_tasks WHERE user_id = $1 AND deleted_at IS NOT NULL",
+            TrashKind::Note => "DELETE FROM tv_notes WHERE user_id = $1 AND deleted_at IS NOT NULL",
+        };
+        let res = sqlx::query(sql).bind(user_id).execute(&self.pool).await?;
         Ok(res.rows_affected() as usize)
     }
 
     pub async fn purge_expired_trash(&self, user_id: Uuid) -> AppResult<usize> {
         let cutoff = (shanghai_now() - Duration::days(TRASH_RETENTION_DAYS)).to_rfc3339();
-        let res = sqlx::query(
+        let mut tx = self.pool.begin().await?;
+        let res_tasks = sqlx::query(
             "DELETE FROM tv_tasks
              WHERE user_id = $1 AND deleted_at IS NOT NULL AND deleted_at::timestamptz <= $2::timestamptz",
         )
         .bind(user_id)
-        .bind(cutoff)
-        .execute(&self.pool)
+        .bind(&cutoff)
+        .execute(&mut *tx)
         .await?;
-        Ok(res.rows_affected() as usize)
+        let res_notes = sqlx::query(
+            "DELETE FROM tv_notes
+             WHERE user_id = $1 AND deleted_at IS NOT NULL AND deleted_at::timestamptz <= $2::timestamptz",
+        )
+        .bind(user_id)
+        .bind(&cutoff)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok((res_tasks.rows_affected() + res_notes.rows_affected()) as usize)
     }
 
     // ---- Drafts ----
@@ -1434,6 +1840,7 @@ impl PgStorage {
     ) -> bool {
         if let Ok(task) = self.get_task(user_id, id).await {
             return task.deleted_at.is_some()
+                || task.cancelled_at.is_some()
                 || match subtask_id {
                     Some(sub) => task
                         .subtasks
@@ -1647,7 +2054,7 @@ impl PgStorage {
         let mut data: BTreeMap<String, Vec<Vec<BackupCell>>> = BTreeMap::new();
 
         let tags = sqlx::query(
-            "SELECT id, name, color, sort_order, created_at FROM tv_tags WHERE user_id = $1 ORDER BY sort_order, created_at",
+            "SELECT id, name, color, sort_order, created_at, parent_id FROM tv_tags WHERE user_id = $1 ORDER BY sort_order, created_at",
         )
         .bind(user_id)
         .fetch_all(&mut *tx)
@@ -1662,13 +2069,14 @@ impl PgStorage {
                         BackupCell::Text(r.get(2)),
                         BackupCell::Integer(r.get(3)),
                         BackupCell::Text(r.get(4)),
+                        BackupCell::Text(r.get(5)),
                     ]
                 })
                 .collect(),
         );
 
         let tasks = sqlx::query(
-            "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, deleted_at, created_at, updated_at
+            "SELECT id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, deleted_at, created_at, updated_at, cancelled_at
              FROM tv_tasks WHERE user_id = $1 ORDER BY created_at, id",
         )
         .bind(user_id)
@@ -1696,13 +2104,15 @@ impl PgStorage {
                             .map_or(BackupCell::Null, BackupCell::Text),
                         BackupCell::Text(r.get(13)),
                         BackupCell::Text(r.get(14)),
+                        r.get::<Option<String>, _>(15)
+                            .map_or(BackupCell::Null, BackupCell::Text),
                     ]
                 })
                 .collect(),
         );
 
         let subtasks = sqlx::query(
-            "SELECT id, task_id, text, done, sort_order, completed_at, scheduled_date, scheduled_start_min, scheduled_duration
+            "SELECT id, task_id, text, done, sort_order, completed_at, scheduled_date, scheduled_start_min, scheduled_duration, auto_completed_by_parent
              FROM tv_task_subtasks WHERE user_id = $1 ORDER BY task_id, sort_order, id",
         )
         .bind(user_id)
@@ -1727,6 +2137,7 @@ impl PgStorage {
                             .map_or(BackupCell::Null, BackupCell::Integer),
                         r.get::<Option<i64>, _>(8)
                             .map_or(BackupCell::Null, BackupCell::Integer),
+                        BackupCell::Integer(i64::from(r.get::<bool, _>(9))),
                     ]
                 })
                 .collect(),
@@ -1756,6 +2167,58 @@ impl PgStorage {
                         BackupCell::Text(r.get(8)),
                         BackupCell::Text(r.get(9)),
                         BackupCell::Text(r.get(10)),
+                    ]
+                })
+                .collect(),
+        );
+
+        let note_groups = sqlx::query(
+            "SELECT id, name, sort_order, created_at, updated_at
+             FROM tv_note_groups WHERE user_id = $1 ORDER BY sort_order, created_at, id",
+        )
+        .bind(user_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        data.insert(
+            "note_groups".into(),
+            note_groups
+                .into_iter()
+                .map(|r| {
+                    vec![
+                        BackupCell::Text(r.get(0)),
+                        BackupCell::Text(r.get(1)),
+                        BackupCell::Integer(r.get(2)),
+                        BackupCell::Text(r.get(3)),
+                        BackupCell::Text(r.get(4)),
+                    ]
+                })
+                .collect(),
+        );
+
+        let notes = sqlx::query(
+            "SELECT id, title, content, tag_id, pinned, linked_date, deleted_at, created_at, updated_at, group_id
+             FROM tv_notes WHERE user_id = $1 ORDER BY created_at, id",
+        )
+        .bind(user_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        data.insert(
+            "notes".into(),
+            notes
+                .into_iter()
+                .map(|r| {
+                    vec![
+                        BackupCell::Text(r.get(0)),
+                        BackupCell::Text(r.get(1)),
+                        BackupCell::Text(r.get(2)),
+                        BackupCell::Text(r.get(3)),
+                        BackupCell::Integer(i64::from(r.get::<bool, _>(4))),
+                        BackupCell::Text(r.get(5)),
+                        r.get::<Option<String>, _>(6)
+                            .map_or(BackupCell::Null, BackupCell::Text),
+                        BackupCell::Text(r.get(7)),
+                        BackupCell::Text(r.get(8)),
+                        BackupCell::Text(r.get(9)),
                     ]
                 })
                 .collect(),
@@ -1869,6 +2332,8 @@ impl PgStorage {
             "tv_pomodoro_sessions",
             "tv_recurring_occurrences",
             "tv_recurring_rules",
+            "tv_notes",
+            "tv_note_groups",
             "tv_drafts",
             "tv_task_subtasks",
             "tv_tasks",
@@ -1908,23 +2373,24 @@ impl PgStorage {
         }
 
         for raw in backup.data.get("tags").map(Vec::as_slice).unwrap_or(&[]) {
-            let r = normalize_backup_row("tags", 5, raw)?;
-            sqlx::query("INSERT INTO tv_tags (user_id, id, name, color, sort_order, created_at) VALUES ($1,$2,$3,$4,$5,$6)")
+            let r = normalize_backup_row("tags", 6, raw)?;
+            sqlx::query("INSERT INTO tv_tags (user_id, id, name, color, sort_order, created_at, parent_id) VALUES ($1,$2,$3,$4,$5,$6,$7)")
                 .bind(user_id)
                 .bind(str_cell(&r[0])?)
                 .bind(str_cell(&r[1])?)
                 .bind(str_cell(&r[2])?)
                 .bind(int_cell(&r[3])?)
                 .bind(str_cell(&r[4])?)
+                .bind(str_cell(&r[5])?)
                 .execute(&mut *tx)
                 .await?;
         }
 
         for raw in backup.data.get("tasks").map(Vec::as_slice).unwrap_or(&[]) {
-            let r = normalize_backup_row("tasks", 15, raw)?;
+            let r = normalize_backup_row("tasks", 16, raw)?;
             sqlx::query(
-                "INSERT INTO tv_tasks (user_id, id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, deleted_at, created_at, updated_at)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+                "INSERT INTO tv_tasks (user_id, id, title, note, mode, tag_id, priority, done, date, start_min, duration, date_start, date_end, deleted_at, created_at, updated_at, cancelled_at)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
             )
             .bind(user_id)
             .bind(str_cell(&r[0])?)
@@ -1942,6 +2408,7 @@ impl PgStorage {
             .bind(opt_str(&r[12])?)
             .bind(str_cell(&r[13])?)
             .bind(str_cell(&r[14])?)
+            .bind(opt_str(&r[15])?)
             .execute(&mut *tx)
             .await?;
         }
@@ -1952,10 +2419,10 @@ impl PgStorage {
             .map(Vec::as_slice)
             .unwrap_or(&[])
         {
-            let r = normalize_backup_row("task_subtasks", 9, raw)?;
+            let r = normalize_backup_row("task_subtasks", 10, raw)?;
             sqlx::query(
-                "INSERT INTO tv_task_subtasks (user_id, id, task_id, text, done, sort_order, completed_at, scheduled_date, scheduled_start_min, scheduled_duration)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+                "INSERT INTO tv_task_subtasks (user_id, id, task_id, text, done, sort_order, completed_at, scheduled_date, scheduled_start_min, scheduled_duration, auto_completed_by_parent)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
             )
             .bind(user_id)
             .bind(str_cell(&r[0])?)
@@ -1967,6 +2434,7 @@ impl PgStorage {
             .bind(opt_str(&r[6])?)
             .bind(opt_int(&r[7])?)
             .bind(opt_int(&r[8])?)
+            .bind(int_cell(&r[9])? != 0)
             .execute(&mut *tx)
             .await?;
         }
@@ -1989,6 +2457,48 @@ impl PgStorage {
             .bind(str_cell(&r[8])?)
             .bind(str_cell(&r[9])?)
             .bind(str_cell(&r[10])?)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        for raw in backup
+            .data
+            .get("note_groups")
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+        {
+            let r = normalize_backup_row("note_groups", 5, raw)?;
+            sqlx::query(
+                "INSERT INTO tv_note_groups (user_id, id, name, sort_order, created_at, updated_at)
+                 VALUES ($1,$2,$3,$4,$5,$6)",
+            )
+            .bind(user_id)
+            .bind(str_cell(&r[0])?)
+            .bind(str_cell(&r[1])?)
+            .bind(int_cell(&r[2])?)
+            .bind(str_cell(&r[3])?)
+            .bind(str_cell(&r[4])?)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        for raw in backup.data.get("notes").map(Vec::as_slice).unwrap_or(&[]) {
+            let r = normalize_backup_row("notes", 10, raw)?;
+            sqlx::query(
+                "INSERT INTO tv_notes (user_id, id, title, content, tag_id, pinned, linked_date, deleted_at, created_at, updated_at, group_id)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+            )
+            .bind(user_id)
+            .bind(str_cell(&r[0])?)
+            .bind(str_cell(&r[1])?)
+            .bind(str_cell(&r[2])?)
+            .bind(str_cell(&r[3])?)
+            .bind(int_cell(&r[4])? != 0)
+            .bind(str_cell(&r[5])?)
+            .bind(opt_str(&r[6])?)
+            .bind(str_cell(&r[7])?)
+            .bind(str_cell(&r[8])?)
+            .bind(str_cell(&r[9])?)
             .execute(&mut *tx)
             .await?;
         }

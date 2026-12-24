@@ -78,7 +78,7 @@
 .dw-insights-icon-btn {
   width: 20px;
   height: 20px;
-  border-radius: 5px;
+  border-radius: min(5px, var(--w-radius-sm));
   border: none;
   background: transparent;
   color: var(--w-text-2);
@@ -160,21 +160,30 @@
   height: 28px;
   padding: 0 10px;
   border-radius: var(--w-radius-md);
-  border: 1px solid var(--w-border-strong);
+  border: var(--w-card-border-w) solid var(--w-border-strong);
   background: var(--w-btn-ghost-bg);
   color: var(--w-text);
+  box-shadow: var(--w-btn-ghost-shadow);
   font-size: 12px;
   font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  transition: all var(--w-dur-fast) var(--w-ease);
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: border-color var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease), background-color var(--w-dur-fast) var(--w-ease), transform var(--w-dur-fast) var(--w-ease);
 }
 
 .dw-insights-today-btn:hover {
-  border-color: var(--w-accent-ink);
-  background: var(--w-accent-soft);
+  border-color: var(--w-accent-border);
+  background: var(--w-btn-ghost-hover);
   color: var(--w-accent-ink);
+}
+
+.dw-insights-today-btn:active {
+  transform: translateY(1px);
 }
 
 .dw-insights-reset-btn {
@@ -186,10 +195,13 @@
   color: var(--w-accent-ink);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  transition: all var(--w-dur-fast) var(--w-ease);
+  justify-content: center;
+  white-space: nowrap;
+  transition: background-color var(--w-dur-fast) var(--w-ease), border-color var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease), transform var(--w-dur-fast) var(--w-ease);
 }
 
 .dw-insights-reset-btn:hover {
@@ -199,15 +211,25 @@
   border-style: solid;
 }
 
+.dw-insights-reset-btn:active {
+  transform: translateY(1px);
+}
+
 /* Enhanced Active Tab Readability inside Insights Board — unified light & dark elevated pill */
-.dw-module[aria-label="多维看板"] .dw-tab-btn.is-active {
+:root:not([data-style="terrazzo"]) .dw-module[aria-label="多维看板"] .dw-tab-btn.is-active {
   background: var(--w-seg-thumb);
   border-color: var(--w-accent-border);
   color: var(--w-accent-ink);
+  box-shadow: var(--w-seg-thumb-shadow);
+}
+
+:root[data-style="skylight"]:not([data-theme="dark"]) .dw-module[aria-label="多维看板"] .dw-tab-btn.is-active,
+:root:not([data-style]):not([data-theme="dark"]) .dw-module[aria-label="多维看板"] .dw-tab-btn.is-active {
   box-shadow: 0 1px 3px rgba(37, 99, 235, 0.14);
 }
 
-:root[data-theme="dark"] .dw-module[aria-label="多维看板"] .dw-tab-btn.is-active {
+:root[data-style="skylight"][data-theme="dark"] .dw-module[aria-label="多维看板"] .dw-tab-btn.is-active,
+:root:not([data-style])[data-theme="dark"] .dw-module[aria-label="多维看板"] .dw-tab-btn.is-active {
   background: var(--w-seg-thumb);
   border-color: var(--w-accent-border);
   color: var(--w-accent-ink);
@@ -354,14 +376,14 @@
 .dw-insights-kpi-bar {
   margin-top: 2px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: min(2px, var(--w-radius-sm));
   background: var(--w-subtle);
   overflow: hidden;
 }
 
 .dw-insights-kpi-bar-fill {
   height: 100%;
-  border-radius: 2px;
+  border-radius: min(2px, var(--w-radius-sm));
   background: var(--w-accent);
   transition: width 240ms var(--w-ease);
 }
@@ -435,7 +457,7 @@
 .dw-insights-legend-line {
   width: 14px;
   height: 2px;
-  border-radius: 2px;
+  border-radius: min(2px, var(--w-radius-sm));
   flex-shrink: 0;
 }
 
@@ -525,7 +547,7 @@
 .dw-insights-hm-swatch {
   width: 11px;
   height: 11px;
-  border-radius: 3px;
+  border-radius: min(3px, var(--w-radius-sm));
   border: 1px solid var(--hm-border);
 }
 
@@ -544,7 +566,7 @@
 }
 
 .dw-insights-cal-cell {
-  border-radius: 5px;
+  border-radius: min(5px, var(--w-radius-sm));
   border: 1px solid var(--hm-border);
   background: var(--hm-0);
   padding: 0 9px;
@@ -598,7 +620,7 @@
   font-size: 10px;
   line-height: 1.25;
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: min(3px, var(--w-radius-sm));
   background: var(--w-amber-soft);
   color: var(--w-amber-text);
   font-weight: 600;
@@ -632,7 +654,7 @@
 }
 
 .dw-insights-week-card {
-  border-radius: 8px;
+  border-radius: var(--w-radius-md);
   border: 1px solid var(--hm-border);
   background: var(--hm-0);
   padding: 10px 11px;
@@ -747,7 +769,7 @@
   width: 100%;
   min-width: 13px;
   height: 100%;
-  border-radius: 3.5px;
+  border-radius: min(3.5px, var(--w-radius-sm));
   background: var(--hm-0);
   border: 1px solid var(--hm-border);
   cursor: pointer;
@@ -789,7 +811,7 @@
 
 .dw-insights-slot-cell {
   height: 26px;
-  border-radius: 5px;
+  border-radius: min(5px, var(--w-radius-sm));
   background: var(--hm-0);
   border: 1px solid var(--hm-border);
   cursor: pointer;
@@ -831,7 +853,7 @@
 
 .dw-insights-future-card {
   padding: 11px 12px;
-  border-radius: 10px;
+  border-radius: min(10px, var(--w-radius-lg));
   border: 1px solid var(--w-border);
   background: var(--w-surface);
   cursor: pointer;
@@ -894,14 +916,14 @@
 
 .dw-insights-future-bar {
   height: 4px;
-  border-radius: 2px;
+  border-radius: min(2px, var(--w-radius-sm));
   background: var(--w-subtle);
   overflow: hidden;
 }
 
 .dw-insights-future-bar-fill {
   height: 100%;
-  border-radius: 2px;
+  border-radius: min(2px, var(--w-radius-sm));
   background: var(--w-accent);
 }
 
@@ -947,7 +969,7 @@
 
 .dw-insights-tag-bar {
   height: 6px;
-  border-radius: 3px;
+  border-radius: min(3px, var(--w-radius-sm));
   background: var(--w-subtle);
   overflow: hidden;
   display: flex;
@@ -956,7 +978,7 @@
 
 .dw-insights-tag-seg {
   height: 100%;
-  border-radius: 2px;
+  border-radius: min(2px, var(--w-radius-sm));
   cursor: pointer;
   transition: width 240ms var(--w-ease), opacity 140ms var(--w-ease);
 }
@@ -1057,25 +1079,32 @@
 
 .dw-insights-export-btn {
   height: 28px;
-  padding: 0 9px;
-  border-radius: var(--w-radius-sm);
-  border: 1px solid var(--w-border);
-  background: var(--w-surface);
-  color: var(--w-text-2);
+  padding: 0 10px;
+  border-radius: var(--w-radius-md);
+  border: var(--w-card-border-w) solid var(--w-border-strong);
+  background: var(--w-btn-ghost-bg);
+  color: var(--w-text);
+  box-shadow: var(--w-btn-ghost-shadow);
   font-size: 12px;
   font-weight: 500;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background var(--w-dur-fast) var(--w-ease), border-color var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease);
+  transition: background-color var(--w-dur-fast) var(--w-ease), border-color var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease), transform var(--w-dur-fast) var(--w-ease);
 }
 
 .dw-insights-export-btn:hover:not(:disabled) {
-  background: var(--w-hover);
+  background: var(--w-btn-ghost-hover);
   border-color: var(--w-accent-border);
-  color: var(--w-text);
+  color: var(--w-accent-ink);
+}
+
+.dw-insights-export-btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .dw-insights-export-btn:disabled {
@@ -1090,9 +1119,9 @@
 }
 
 .dw-insights-export-btn.is-open {
-  background: var(--w-hover);
+  background: var(--w-btn-ghost-hover);
   border-color: var(--w-accent-border);
-  color: var(--w-text);
+  color: var(--w-accent-ink);
 }
 
 .dw-insights-export-chev {
@@ -1126,7 +1155,7 @@
   width: 100%;
   padding: 6px 8px;
   border: none;
-  border-radius: 7px;
+  border-radius: min(7px, var(--w-radius-md));
   background: transparent;
   color: var(--w-text);
   text-align: left;
@@ -1146,7 +1175,7 @@
 .dw-insights-copy-menu-icon {
   width: 22px;
   height: 22px;
-  border-radius: 6px;
+  border-radius: var(--w-radius-sm);
   background: var(--w-subtle);
   color: var(--w-text-2);
   display: inline-flex;
@@ -1296,7 +1325,7 @@
 .dw-insights-list-groups[data-density="tight"] .dw-task-row {
   padding: 5px 10px;
   gap: 8px;
-  border-radius: 8px;
+  border-radius: var(--w-radius-md);
 }
 
 .dw-insights-list-groups[data-density="tight"] .dw-insights-row-main:not(.is-expanded),
@@ -1354,7 +1383,7 @@
 .dw-insights-list-groups[data-density="dense"] .dw-task-row {
   padding: 3px 9px;
   gap: 6px;
-  border-radius: 6px;
+  border-radius: var(--w-radius-sm);
   box-shadow: none;
 }
 
@@ -1449,7 +1478,7 @@
 
 .dw-insights-badge-rec {
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: min(5px, var(--w-radius-sm));
   border: 1px solid var(--w-accent-border);
   background: var(--w-accent-soft);
   color: var(--w-accent-ink);
@@ -1460,7 +1489,7 @@
 
 .dw-insights-badge-sub {
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: min(5px, var(--w-radius-sm));
   border: 1px solid var(--w-success-border);
   background: var(--w-success-soft);
   color: var(--w-success-text);
@@ -1471,7 +1500,7 @@
 
 .dw-insights-badge-busy {
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: min(5px, var(--w-radius-sm));
   border: 1px solid var(--w-amber-border);
   background: var(--w-amber-soft);
   color: var(--w-amber-text);
@@ -1499,7 +1528,7 @@
   pointer-events: none;
   background: var(--w-surface-float);
   border: 1px solid var(--w-border-strong);
-  border-radius: 10px;
+  border-radius: min(10px, var(--w-radius-lg));
   padding: 9px 12px;
   box-shadow: var(--w-shadow-float);
   font-size: 12px;

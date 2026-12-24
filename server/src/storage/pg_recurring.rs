@@ -373,8 +373,29 @@ impl PgStorage {
                 override_duration: None,
             }
         };
+        let prev_done = record.occurrence.done;
         if let Some(done) = input.done {
             record.occurrence.done = done;
+            if done != prev_done {
+                if done {
+                    let now = now_rfc3339();
+                    for sub in &mut record.occurrence.subtasks {
+                        if !sub.done {
+                            sub.done = true;
+                            sub.completed_at = Some(now.clone());
+                            sub.auto_completed_by_parent = true;
+                        }
+                    }
+                } else {
+                    for sub in &mut record.occurrence.subtasks {
+                        if sub.auto_completed_by_parent {
+                            sub.done = false;
+                            sub.completed_at = None;
+                            sub.auto_completed_by_parent = false;
+                        }
+                    }
+                }
+            }
         }
         if let Some(skipped) = input.skipped {
             record.occurrence.skipped = skipped;
@@ -470,6 +491,7 @@ impl PgStorage {
         }
         sub.done = done;
         sub.completed_at = done.then(now_rfc3339);
+        sub.auto_completed_by_parent = false;
 
         let has_overrides =
             record.override_start_min.is_some() || record.override_duration.is_some();
@@ -807,6 +829,7 @@ impl PgStorage {
                     id: None,
                     text: sub.text.clone(),
                     done: sub.done,
+                    auto_completed_by_parent: false,
                 })
                 .collect(),
             changed_subtask_done_ids: None,

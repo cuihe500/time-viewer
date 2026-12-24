@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import {
   buildMonthGrid,
   formatYearMonthCn,
+  shiftDate,
   shiftMonth,
   todayDateStr,
   WEEKDAY_SHORT_CN,
@@ -13,8 +14,11 @@ interface FluentDatePickerProps {
   onChange: (nextDate: string) => void;
   placeholder?: string;
   clearable?: boolean;
+  showTodayLabel?: boolean;
+  todayDate?: string;
   clearLabel?: string;
   ariaLabel?: string;
+  disabled?: boolean;
 }
 
 export function FluentDatePicker({
@@ -22,10 +26,15 @@ export function FluentDatePicker({
   onChange,
   placeholder = "选择日期",
   clearable = false,
+  showTodayLabel = false,
+  todayDate,
   clearLabel = "清除日期",
   ariaLabel = "选择日期",
+  disabled = false,
 }: FluentDatePickerProps) {
-  const today = todayDateStr();
+  const today = todayDate || todayDateStr();
+  const tomorrow = shiftDate(today, 1);
+  const dayAfter = shiftDate(today, 2);
   const [open, setOpen] = useState(false);
   const [viewAnchor, setViewAnchor] = useState(() => value || today);
   const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
@@ -107,15 +116,25 @@ export function FluentDatePicker({
       <button
         ref={triggerRef}
         type="button"
+        disabled={disabled}
         aria-label={ariaLabel}
+        title={showTodayLabel && value ? value : undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? dialogId : undefined}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!disabled) setOpen((v) => !v);
+        }}
         className={`dw-date-trigger${open ? " is-open" : ""}`}
       >
         <span className={`dw-date-trigger-text${!value ? " is-placeholder" : ""}`}>
-          {value || placeholder}
+          {showTodayLabel && value === today
+            ? "今天"
+            : showTodayLabel && value === tomorrow
+              ? "明天"
+              : showTodayLabel && value === dayAfter
+                ? "后天"
+                : value || placeholder}
         </span>
         <svg
           width="14"
@@ -132,7 +151,7 @@ export function FluentDatePicker({
         </svg>
       </button>
 
-      {open &&
+      {open && !disabled &&
         createPortal(
           <div
             ref={popoverRef}
@@ -206,13 +225,22 @@ export function FluentDatePicker({
             </div>
 
             <div className="dw-date-pop-footer">
-              <button
-                type="button"
-                className="dw-date-pop-action"
-                onClick={() => selectDate(todayDateStr())}
-              >
-                今天
-              </button>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <button
+                  type="button"
+                  className="dw-date-pop-action"
+                  onClick={() => selectDate(today)}
+                >
+                  今天
+                </button>
+                <button
+                  type="button"
+                  className="dw-date-pop-action"
+                  onClick={() => selectDate(tomorrow)}
+                >
+                  明天
+                </button>
+              </div>
               {clearable ? (
                 <button
                   type="button"

@@ -1,6 +1,7 @@
 import { FormEvent, type MutableRefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { applyTimeWheelSelection } from "../time-range-control";
-import { resolveTaskDotCss, TAG_COLOR_CSS, UNTAGGED_COLOR_CSS } from "../types/timeviewer";
+import { resolveTaskDotCss } from "../types/timeviewer";
+import { buildHierarchicalTagSelectOptions, getTagFullPath } from "../utils/tags";
 import type {
   Priority,
   RecurrenceFrequency,
@@ -409,7 +410,7 @@ export function RecurringView({
                     </div>
 
                     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 12, color: "var(--w-text-2)" }}>
-                      {tg && <span className="dw-badge-subtle">{tg.name}</span>}
+                      {tg && <span className="dw-badge-subtle">{getTagFullPath(tags, tg)}</span>}
                       <span className="dw-badge-subtle" style={{ fontWeight: 500 }}>
                         {describeFrequency(r)}
                       </span>
@@ -443,8 +444,7 @@ export function RecurringView({
                       {isArchived ? (
                         <button
                           type="button"
-                          className="dw-btn-ghost"
-                          style={{ height: 28, padding: "0 10px" }}
+                          className="dw-btn-ghost dw-btn-sm"
                           disabled={confirmAttempt.saving}
                           onClick={() => openConfirm({ kind: "restore", rule: r })}
                         >
@@ -454,15 +454,14 @@ export function RecurringView({
                         <>
                           <button
                             type="button"
-                            className="dw-btn-ghost"
-                            style={{ height: 28, padding: "0 10px" }}
+                            className="dw-btn-ghost dw-btn-sm"
                             onClick={() => openEditModal(r)}
                           >
                             编辑
                           </button>
                           <button
                             type="button"
-                            className="dw-btn-danger-soft"
+                            className="dw-btn-danger-outline dw-btn-sm"
                             disabled={confirmAttempt.saving}
                             onClick={() => openConfirm({ kind: "archive", rule: r })}
                             {...tip("停止生成，保留已完成记录", { side: "top" })}
@@ -545,14 +544,11 @@ export function RecurringView({
                             ariaLabel="任务标签"
                             value={tagId}
                             onChange={setTagId}
-                            options={[
-                              { value: "", label: "无标签（默认）", dotColor: UNTAGGED_COLOR_CSS },
-                              ...tags.map((tg) => ({
-                                value: tg.id,
-                                label: tg.name,
-                                dotColor: TAG_COLOR_CSS[tg.color] ?? TAG_COLOR_CSS.blue,
-                              })),
-                            ]}
+                            options={buildHierarchicalTagSelectOptions(tags, {
+                              includeUntagged: true,
+                              untaggedLabel: "无标签（默认）",
+                              untaggedFirst: true,
+                            })}
                           />
                         </div>
 

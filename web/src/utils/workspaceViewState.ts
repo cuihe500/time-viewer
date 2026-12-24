@@ -1,4 +1,4 @@
-import type { AppModule, CalendarView, Priority, ScheduleMode } from "../types/timeviewer";
+import type { AppModule, CalendarView, Priority, ScheduleMode, TrashKind } from "../types/timeviewer";
 import type {
   BoardFocus,
   BoardMode,
@@ -13,12 +13,12 @@ import type {
 } from "./insightsBoard";
 import type { PoolFilter } from "./poolFilter";
 
-export type AllTasksStatusTab = "all" | "active" | "pool" | "overdue" | "done";
+export type AllTasksStatusTab = "all" | "active" | "pool" | "overdue" | "done" | "cancelled";
 
 export interface WorkbenchLeftPanelSnapshot {
   miniExpanded: boolean;
   flexCollapsed: boolean;
-  bottomTab: "pool" | "upcoming";
+  bottomTab: "pool" | "allday" | "upcoming";
   poolFilter: PoolFilter;
   poolTagFilter: string;
   wovenScrollTop: number;
@@ -29,12 +29,14 @@ export interface WorkbenchLeftPanelSnapshot {
 
 export interface WorkbenchViewSnapshot {
   dayScrollTop: number | null;
+  weekScrollTop?: number | null;
   monthScrollTop: number;
   leftPanel?: WorkbenchLeftPanelSnapshot;
 }
 
 export interface WorkbenchViewSnapshotPartial {
   dayScrollTop?: number | null;
+  weekScrollTop?: number | null;
   monthScrollTop?: number;
   leftPanel?: WorkbenchLeftPanelSnapshot;
 }
@@ -75,7 +77,19 @@ export interface RecurringViewSnapshot {
   scrollTop: number;
 }
 
-export interface ScrollOnlyViewSnapshot {
+export interface TrashViewSnapshot {
+  category?: TrashKind;
+  scrollTop: number;
+}
+
+export type NotesEditorViewMode = "wysiwyg" | "source";
+
+export interface NotesViewSnapshot {
+  search: string;
+  groupFilter?: string;
+  tagFilter?: string;
+  selectedNoteId: string | null;
+  viewMode: NotesEditorViewMode;
   scrollTop: number;
 }
 
@@ -98,8 +112,9 @@ export interface ModuleSnapshotMap {
   workbench?: WorkbenchViewSnapshot;
   tasks?: AllTasksViewSnapshot;
   insights?: InsightsViewSnapshot;
+  notes?: NotesViewSnapshot;
   recurring?: RecurringViewSnapshot;
-  trash?: ScrollOnlyViewSnapshot;
+  trash?: TrashViewSnapshot;
   settings?: SettingsViewSnapshot;
 }
 
@@ -107,8 +122,9 @@ export type LeavingViewSnapshot =
   | { module: "workbench"; snapshot: WorkbenchViewSnapshotPartial }
   | { module: "tasks"; snapshot: AllTasksViewSnapshot }
   | { module: "insights"; snapshot: InsightsViewSnapshot }
+  | { module: "notes"; snapshot: NotesViewSnapshot }
   | { module: "recurring"; snapshot: RecurringViewSnapshot }
-  | { module: "trash"; snapshot: ScrollOnlyViewSnapshot }
+  | { module: "trash"; snapshot: TrashViewSnapshot }
   | { module: "settings"; snapshot: SettingsViewSnapshot };
 
 export interface WorkspaceLocation {
@@ -118,8 +134,9 @@ export interface WorkspaceLocation {
   workbenchSnapshot?: WorkbenchViewSnapshot;
   tasksSnapshot?: AllTasksViewSnapshot;
   insightsSnapshot?: InsightsViewSnapshot;
+  notesSnapshot?: NotesViewSnapshot;
   recurringSnapshot?: RecurringViewSnapshot;
-  trashSnapshot?: ScrollOnlyViewSnapshot;
+  trashSnapshot?: TrashViewSnapshot;
   settingsSnapshot?: SettingsViewSnapshot;
 }
 
@@ -152,9 +169,10 @@ export function mergeWorkbenchSnapshot(
 ): WorkbenchViewSnapshot | undefined {
   if (!partial) return prev;
   const dayScrollTop = partial.dayScrollTop !== undefined ? partial.dayScrollTop : (prev?.dayScrollTop ?? null);
+  const weekScrollTop = partial.weekScrollTop !== undefined ? partial.weekScrollTop : (prev?.weekScrollTop ?? null);
   const monthScrollTop = partial.monthScrollTop !== undefined ? partial.monthScrollTop : (prev?.monthScrollTop ?? 0);
   const leftPanel = partial.leftPanel ?? prev?.leftPanel;
-  return { dayScrollTop, monthScrollTop, leftPanel };
+  return { dayScrollTop, weekScrollTop, monthScrollTop, leftPanel };
 }
 
 function applyLeavingSnapshot(
@@ -190,6 +208,11 @@ function applyLeavingSnapshot(
         entry: { ...entry, insightsSnapshot: leaving.snapshot },
         moduleSnapshots: { ...moduleSnapshots, insights: leaving.snapshot },
       };
+    case "notes":
+      return {
+        entry: { ...entry, notesSnapshot: leaving.snapshot },
+        moduleSnapshots: { ...moduleSnapshots, notes: leaving.snapshot },
+      };
     case "recurring":
       return {
         entry: { ...entry, recurringSnapshot: leaving.snapshot },
@@ -219,6 +242,8 @@ function withSavedModuleSnapshot(
       return moduleSnapshots.tasks ? { ...base, tasksSnapshot: moduleSnapshots.tasks } : base;
     case "insights":
       return moduleSnapshots.insights ? { ...base, insightsSnapshot: moduleSnapshots.insights } : base;
+    case "notes":
+      return moduleSnapshots.notes ? { ...base, notesSnapshot: moduleSnapshots.notes } : base;
     case "recurring":
       return moduleSnapshots.recurring ? { ...base, recurringSnapshot: moduleSnapshots.recurring } : base;
     case "trash":

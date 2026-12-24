@@ -16,6 +16,7 @@ import { HolidayCalendarSettings } from "../holiday-calendar-status";
 import { useHolidayCalendar } from "../holiday-calendar-sync";
 import { Logo } from "../logo";
 import { getTagColorLabel, TAG_COLOR_CSS } from "../types/timeviewer";
+import { buildTagGroups, getTopLevelTags } from "../utils/tags";
 import type {
   AppSettings,
   AuthUser,
@@ -194,8 +195,8 @@ interface SettingsViewProps {
   initialSnapshot?: SettingsViewSnapshot;
   snapshotGetterRef?: MutableRefObject<(() => SettingsViewSnapshot) | null>;
   onUpdateSetting: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
-  onCreateTag: (name: string, color: TagColor) => Promise<boolean>;
-  onUpdateTag: (tagId: string, name: string, color: TagColor) => Promise<boolean>;
+  onCreateTag: (name: string, color: TagColor, parentId?: string) => Promise<boolean>;
+  onUpdateTag: (tagId: string, name: string, color: TagColor, parentId?: string) => Promise<boolean>;
   onDeleteTag: (tagId: string) => Promise<boolean>;
   onOpenPomodoroPanel?: () => void;
   onNotify: (msg: string, isError?: boolean) => void;
@@ -277,13 +278,33 @@ export function SettingsView({
 
   const [newTagName, setNewTagName] = useState("");
   const [newTagColor, setNewTagColor] = useState<TagColor>("blue");
-  const [editingTag, setEditingTag] = useState<{ id: string; name: string; color: TagColor } | null>(null);
+  const [newTagParentId, setNewTagParentId] = useState<string>("");
+  const [addingChildParentId, setAddingChildParentId] = useState<string | null>(null);
+  const [newChildName, setNewChildName] = useState("");
+  const [editingTag, setEditingTag] = useState<{
+    id: string;
+    name: string;
+    color: TagColor;
+    parentId: string;
+  } | null>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
-  const [deleteTagTarget, setDeleteTagTarget] = useState<{ tag: Tag; count: number } | null>(null);
+  const [deleteTagTarget, setDeleteTagTarget] = useState<{
+    tag: Tag;
+    count: number;
+    childCount: number;
+    parentTag: Tag | null;
+  } | null>(null);
   const [deleteTagFailed, setDeleteTagFailed] = useState(false);
   const createTagAttempt = useSaveAttempt();
   const updateTagAttempt = useSaveAttempt();
   const deleteTagAttempt = useSaveAttempt();
+
+  const tagGroups = useMemo(() => buildTagGroups(tags), [tags]);
+  const topLevelTags = useMemo(() => getTopLevelTags(tags), [tags]);
+  const effectiveNewTagParent = useMemo(
+    () => topLevelTags.find((t) => t.id === newTagParentId) ?? null,
+    [topLevelTags, newTagParentId],
+  );
 
   const clearScrollLock = useCallback(() => {
     if (scrollLockRef.current) {
@@ -602,9 +623,12 @@ export function SettingsView({
           ? "暗色"
           : "浅色";
     const holidayYears = holidaySnapshot.years.map((y) => y.year).join("、");
+    const subTagCount = Math.max(0, tags.length - topLevelTags.length);
+    const tagCountText =
+      subTagCount > 0 ? `${topLevelTags.length} 个一级 · ${subTagCount} 个二级` : `${tags.length} 个`;
     const tagListText =
-      tags.length > 0
-        ? tags
+      topLevelTags.length > 0
+        ? topLevelTags
             .slice(0, 3)
             .map((t) => `#${t.name}`)
             .join(" ")
@@ -626,8 +650,8 @@ export function SettingsView({
         { label: "数据状态", value: "已同步", tone: "success" },
       ],
       tags: [
-        { label: "标签数量", value: `${tags.length} 个` },
-        { label: "已建标签", value: tagListText, tone: tags.length > 0 ? undefined : "muted" },
+        { label: "标签数量", value: tagCountText },
+        { label: "已建标签", value: tagListText, tone: topLevelTags.length > 0 ? undefined : "muted" },
       ],
       timeline: [
         { label: "拖动步进", value: `${settings.snapStep} 分钟` },
@@ -672,7 +696,8 @@ export function SettingsView({
     settings.snapStep,
     settings.themeMode,
     settings.themeStyle,
-    tags,
+    tags.length,
+    topLevelTags,
     user.role,
     user.username,
   ]);
@@ -693,9 +718,24 @@ export function SettingsView({
     if (createTagAttempt.pending.current) return;
     const clean = newTagName.trim().replace(/^#/, "").trim();
     if (!clean) return;
-    const created = await createTagAttempt.save(() => onCreateTag(clean, newTagColor));
+    const parent = effectiveNewTagParent;
+    const created = await createTagAttempt.save(() =>
+      onCreateTag(clean, parent ? parent.color : newTagColor, parent?.id ?? ""),
+    );
     if (created) {
       setNewTagName("");
+    }
+  }
+
+  async function handleAddChildTag(e: FormEvent, parent: Tag) {
+    e.preventDefault();
+    if (createTagAttempt.pending.current) return;
+    const clean = newChildName.trim().replace(/^#/, "").trim();
+    if (!clean) return;
+    const created = await createTagAttempt.save(() => onCreateTag(clean, parent.color, parent.id));
+    if (created) {
+      setNewChildName("");
+      setAddingChildParentId(null);
     }
   }
 
@@ -709,11 +749,17 @@ export function SettingsView({
     }
     const clean = editingTag.name.trim().replace(/^#/, "").trim();
     if (!clean) return;
-    if (clean === orig.name && editingTag.color === orig.color) {
+    const origParentId = orig.parentId?.trim() ?? "";
+    const nextParentId = editingTag.parentId.trim();
+    const targetParent = nextParentId ? topLevelTags.find((t) => t.id === nextParentId) ?? null : null;
+    const resolvedColor = targetParent ? targetParent.color : editingTag.color;
+    if (clean === orig.name && resolvedColor === orig.color && nextParentId === origParentId) {
       setEditingTag(null);
       return;
     }
-    const ok = await updateTagAttempt.save(() => onUpdateTag(editingTag.id, clean, editingTag.color));
+    const ok = await updateTagAttempt.save(() =>
+      onUpdateTag(editingTag.id, clean, resolvedColor, nextParentId),
+    );
     if (ok) {
       setEditingTag(null);
     }
@@ -1001,177 +1047,560 @@ export function SettingsView({
                   <div>
                     <div id="dw-settings-heading-tags" className="dw-settings-card-title">任务标签</div>
                     <div className="dw-settings-row-sub">
-                      每个任务可绑定 1 个标签，时间块与月历卡片颜色自动同步
+                      支持一级与二级标签；二级标签自动采用父标签颜色，筛选父标签时自动包含其下二级标签
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    {tags.map((tg) => {
-                      const count = tasks.filter((t) => t.tagId === tg.id).length;
-                      const isEditing = editingTag?.id === tg.id;
-                      if (isEditing && editingTag) {
-                        const cleanDraftName = editingTag.name.trim().replace(/^#/, "").trim();
-                        const hasTagDiff = cleanDraftName !== tg.name || editingTag.color !== tg.color;
-                        const canSaveTag = cleanDraftName.length > 0 && cleanDraftName.length <= 24 && hasTagDiff && !updateTagAttempt.saving;
-                        return (
-                          <form
-                            key={tg.id}
-                            className="dw-tag-mgmt-row is-editing"
-                            onSubmit={handleSaveEditTag}
-                            onKeyDown={(e) => {
-                              if (e.key === "Escape" && !e.nativeEvent.isComposing) {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                setEditingTag(null);
-                              }
-                            }}
-                          >
-                            <div className="dw-tag-edit-main">
-                              <input
-                                type="text"
-                                className="dw-input dw-tag-edit-input"
-                                aria-label="标签名称"
-                                maxLength={24}
-                                autoFocus
-                                disabled={updateTagAttempt.saving}
-                                value={editingTag.name}
-                                onChange={(e) =>
-                                  setEditingTag((prev) => (prev ? { ...prev, name: e.target.value } : null))
-                                }
-                                placeholder="输入标签名"
-                              />
-                              <div className="dw-tag-swatch-group" role="radiogroup" aria-label="选择标签颜色">
-                                {(["blue", "indigo", "emerald", "amber", "rose"] as const).map((color) => {
-                                  const selected = editingTag.color === color;
-                                  const colorLabel = getTagColorLabel(color, resolvedTheme, true);
-                                  return (
-                                    <button
-                                      key={color}
-                                      type="button"
-                                      role="radio"
-                                      aria-checked={selected}
-                                      aria-label={`颜色：${colorLabel}`}
+                  <div className="dw-tag-tree">
+                    {tagGroups.map(({ parent, children }) => {
+                      const childIdSet = new Set(children.map((c) => c.id));
+                      const directCount = tasks.filter((t) => t.tagId === parent.id).length;
+                      const totalCount =
+                        children.length > 0
+                          ? tasks.filter((t) => t.tagId === parent.id || childIdSet.has(t.tagId)).length
+                          : directCount;
+                      const isEditingParent = editingTag?.id === parent.id;
+                      const isAddingChild = addingChildParentId === parent.id;
+                      const parentColorCss = TAG_COLOR_CSS[parent.color] ?? TAG_COLOR_CSS.blue;
+
+                      return (
+                        <div key={parent.id} className="dw-tag-tree-group">
+                          {isEditingParent && editingTag ? (
+                            (() => {
+                              const cleanDraftName = editingTag.name.trim().replace(/^#/, "").trim();
+                              const hasTagDiff =
+                                cleanDraftName !== parent.name || editingTag.color !== parent.color;
+                              const canSaveTag =
+                                cleanDraftName.length > 0 &&
+                                cleanDraftName.length <= 24 &&
+                                hasTagDiff &&
+                                !updateTagAttempt.saving;
+                              return (
+                                <form
+                                  className="dw-tag-mgmt-row is-editing"
+                                  onSubmit={handleSaveEditTag}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setEditingTag(null);
+                                    }
+                                  }}
+                                >
+                                  <div className="dw-tag-edit-main">
+                                    <input
+                                      type="text"
+                                      className="dw-input dw-tag-edit-input"
+                                      aria-label="标签名称"
+                                      maxLength={24}
+                                      autoFocus
                                       disabled={updateTagAttempt.saving}
-                                      className={`dw-tag-swatch-btn${selected ? " is-selected" : ""}`}
-                                      style={{ "--swatch-color": TAG_COLOR_CSS[color] } as CSSProperties}
-                                      onClick={() =>
-                                        setEditingTag((prev) => (prev ? { ...prev, color } : null))
+                                      value={editingTag.name}
+                                      onChange={(e) =>
+                                        setEditingTag((prev) =>
+                                          prev ? { ...prev, name: e.target.value } : null,
+                                        )
                                       }
-                                      {...tip(colorLabel, { side: "top" })}
+                                      placeholder="输入标签名"
+                                    />
+                                    <div
+                                      className="dw-tag-swatch-group"
+                                      role="radiogroup"
+                                      aria-label="选择标签颜色"
                                     >
-                                      {selected && (
-                                        <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                                          <path
-                                            d="M2.4 6.2L4.9 8.7L9.6 3.5"
-                                            stroke="#FFFFFF"
-                                            strokeWidth="2"
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                          />
-                                        </svg>
+                                      {(["blue", "indigo", "emerald", "amber", "rose"] as const).map(
+                                        (color) => {
+                                          const selected = editingTag.color === color;
+                                          const colorLabel = getTagColorLabel(
+                                            color,
+                                            resolvedTheme,
+                                            true,
+                                          );
+                                          return (
+                                            <button
+                                              key={color}
+                                              type="button"
+                                              role="radio"
+                                              aria-checked={selected}
+                                              aria-label={`颜色：${colorLabel}`}
+                                              disabled={updateTagAttempt.saving}
+                                              className={`dw-tag-swatch-btn${selected ? " is-selected" : ""}`}
+                                              style={
+                                                { "--swatch-color": TAG_COLOR_CSS[color] } as CSSProperties
+                                              }
+                                              onClick={() =>
+                                                setEditingTag((prev) =>
+                                                  prev ? { ...prev, color } : null,
+                                                )
+                                              }
+                                              {...tip(colorLabel, { side: "top" })}
+                                            >
+                                              {selected && (
+                                                <svg
+                                                  width="10"
+                                                  height="10"
+                                                  viewBox="0 0 12 12"
+                                                  fill="none"
+                                                  aria-hidden="true"
+                                                >
+                                                  <path
+                                                    d="M2.4 6.2L4.9 8.7L9.6 3.5"
+                                                    stroke="#FFFFFF"
+                                                    strokeWidth="2"
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                  />
+                                                </svg>
+                                              )}
+                                            </button>
+                                          );
+                                        },
                                       )}
+                                    </div>
+                                  </div>
+                                  <div className="dw-tag-edit-actions">
+                                    <button
+                                      type="button"
+                                      className="dw-btn-ghost dw-btn-sm"
+                                      disabled={updateTagAttempt.saving}
+                                      onClick={() => setEditingTag(null)}
+                                    >
+                                      取消
                                     </button>
-                                  );
-                                })}
+                                    <button
+                                      type="submit"
+                                      className="dw-btn-primary dw-btn-sm"
+                                      disabled={!canSaveTag}
+                                    >
+                                      保存
+                                    </button>
+                                  </div>
+                                  {children.length > 0 && (
+                                    <div className="dw-tag-edit-hint">
+                                      修改颜色将同步至其下 {children.length} 个二级标签
+                                    </div>
+                                  )}
+                                </form>
+                              );
+                            })()
+                          ) : (
+                            <div className="dw-tag-mgmt-row">
+                              <div className="dw-tag-row-info">
+                                <span
+                                  className="dw-tag-dot"
+                                  style={{ background: parentColorCss }}
+                                  aria-hidden="true"
+                                />
+                                <span className="dw-tag-row-name">#{parent.name}</span>
+                                <span className="dw-tag-row-meta tabular-nums">
+                                  {getTagColorLabel(parent.color, resolvedTheme)} ·{" "}
+                                  {children.length > 0
+                                    ? `共 ${totalCount} 项任务 · ${children.length} 个二级`
+                                    : `${directCount} 项任务`}
+                                </span>
+                              </div>
+                              <div className="dw-tag-row-actions">
+                                <button
+                                  type="button"
+                                  className="dw-tag-edit-trigger"
+                                  disabled={
+                                    createTagAttempt.saving ||
+                                    updateTagAttempt.saving ||
+                                    deleteTagAttempt.saving
+                                  }
+                                  onClick={() => {
+                                    setEditingTag(null);
+                                    setNewChildName("");
+                                    setAddingChildParentId((prev) =>
+                                      prev === parent.id ? null : parent.id,
+                                    );
+                                  }}
+                                >
+                                  + 二级
+                                </button>
+                                <button
+                                  type="button"
+                                  className="dw-tag-edit-trigger"
+                                  disabled={updateTagAttempt.saving || deleteTagAttempt.saving}
+                                  onClick={() => {
+                                    setAddingChildParentId(null);
+                                    setEditingTag({
+                                      id: parent.id,
+                                      name: parent.name,
+                                      color: parent.color,
+                                      parentId: "",
+                                    });
+                                  }}
+                                >
+                                  编辑
+                                </button>
+                                <button
+                                  type="button"
+                                  className="dw-btn-text-danger"
+                                  disabled={deleteTagAttempt.saving}
+                                  onClick={() => {
+                                    if (deleteTagAttempt.pending.current) return;
+                                    if (
+                                      editingTag &&
+                                      (editingTag.id === parent.id || childIdSet.has(editingTag.id))
+                                    ) {
+                                      setEditingTag(null);
+                                    }
+                                    if (addingChildParentId === parent.id) {
+                                      setAddingChildParentId(null);
+                                    }
+                                    setDeleteTagFailed(false);
+                                    setDeleteTagTarget({
+                                      tag: parent,
+                                      count: totalCount,
+                                      childCount: children.length,
+                                      parentTag: null,
+                                    });
+                                  }}
+                                >
+                                  删除
+                                </button>
                               </div>
                             </div>
-                            <div className="dw-tag-edit-actions">
-                              <button
-                                type="button"
-                                className="dw-btn-ghost dw-tag-edit-btn-sm"
-                                disabled={updateTagAttempt.saving}
-                                onClick={() => setEditingTag(null)}
-                              >
-                                取消
-                              </button>
-                              <button
-                                type="submit"
-                                className="dw-btn-primary dw-tag-edit-btn-sm"
-                                disabled={!canSaveTag}
-                              >
-                                保存
-                              </button>
+                          )}
+
+                          {(children.length > 0 || isAddingChild) && (
+                            <div className="dw-tag-sub-list">
+                              {children.map((child) => {
+                                const childCount = tasks.filter((t) => t.tagId === child.id).length;
+                                const isEditingChild = editingTag?.id === child.id;
+                                if (isEditingChild && editingTag) {
+                                  const cleanDraftName = editingTag.name
+                                    .trim()
+                                    .replace(/^#/, "")
+                                    .trim();
+                                  const nextParent = editingTag.parentId
+                                    ? topLevelTags.find((t) => t.id === editingTag.parentId) ?? null
+                                    : null;
+                                  const effectiveColor = nextParent
+                                    ? nextParent.color
+                                    : editingTag.color;
+                                  const hasTagDiff =
+                                    cleanDraftName !== child.name ||
+                                    effectiveColor !== child.color ||
+                                    editingTag.parentId !== (child.parentId ?? "");
+                                  const canSaveTag =
+                                    cleanDraftName.length > 0 &&
+                                    cleanDraftName.length <= 24 &&
+                                    hasTagDiff &&
+                                    !updateTagAttempt.saving;
+                                  return (
+                                    <form
+                                      key={child.id}
+                                      className="dw-tag-mgmt-row is-child is-editing"
+                                      onSubmit={handleSaveEditTag}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          setEditingTag(null);
+                                        }
+                                      }}
+                                    >
+                                      <div className="dw-tag-edit-main">
+                                        <input
+                                          type="text"
+                                          className="dw-input dw-tag-edit-input"
+                                          aria-label="二级标签名称"
+                                          maxLength={24}
+                                          autoFocus
+                                          disabled={updateTagAttempt.saving}
+                                          value={editingTag.name}
+                                          onChange={(e) =>
+                                            setEditingTag((prev) =>
+                                              prev ? { ...prev, name: e.target.value } : null,
+                                            )
+                                          }
+                                          placeholder="输入二级标签名"
+                                        />
+                                        <FluentSelect<string>
+                                          compact
+                                          ariaLabel="所属一级标签"
+                                          style={{ width: 136 }}
+                                          value={editingTag.parentId}
+                                          disabled={updateTagAttempt.saving}
+                                          onChange={(nextPid) => {
+                                            const p = topLevelTags.find((t) => t.id === nextPid);
+                                            setEditingTag((prev) =>
+                                              prev
+                                                ? {
+                                                    ...prev,
+                                                    parentId: nextPid,
+                                                    color: p ? p.color : prev.color,
+                                                  }
+                                                : null,
+                                            );
+                                          }}
+                                          options={[
+                                            { value: "", label: "升为一级标签" },
+                                            ...topLevelTags.map((pt) => ({
+                                              value: pt.id,
+                                              label: pt.name,
+                                              dotColor: TAG_COLOR_CSS[pt.color] ?? TAG_COLOR_CSS.blue,
+                                            })),
+                                          ]}
+                                        />
+                                        {!nextParent && (
+                                          <div
+                                            className="dw-tag-swatch-group"
+                                            role="radiogroup"
+                                            aria-label="选择一级标签颜色"
+                                          >
+                                            {(["blue", "indigo", "emerald", "amber", "rose"] as const).map(
+                                              (color) => {
+                                                const selected = editingTag.color === color;
+                                                const colorLabel = getTagColorLabel(
+                                                  color,
+                                                  resolvedTheme,
+                                                  true,
+                                                );
+                                                return (
+                                                  <button
+                                                    key={color}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={selected}
+                                                    aria-label={`颜色：${colorLabel}`}
+                                                    disabled={updateTagAttempt.saving}
+                                                    className={`dw-tag-swatch-btn${selected ? " is-selected" : ""}`}
+                                                    style={
+                                                      {
+                                                        "--swatch-color": TAG_COLOR_CSS[color],
+                                                      } as CSSProperties
+                                                    }
+                                                    onClick={() =>
+                                                      setEditingTag((prev) =>
+                                                        prev ? { ...prev, color } : null,
+                                                      )
+                                                    }
+                                                    {...tip(colorLabel, { side: "top" })}
+                                                  >
+                                                    {selected && (
+                                                      <svg
+                                                        width="10"
+                                                        height="10"
+                                                        viewBox="0 0 12 12"
+                                                        fill="none"
+                                                        aria-hidden="true"
+                                                      >
+                                                        <path
+                                                          d="M2.4 6.2L4.9 8.7L9.6 3.5"
+                                                          stroke="#FFFFFF"
+                                                          strokeWidth="2"
+                                                          strokeLinecap="round"
+                                                          strokeLinejoin="round"
+                                                        />
+                                                      </svg>
+                                                    )}
+                                                  </button>
+                                                );
+                                              },
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                      <div className="dw-tag-edit-actions">
+                                        <button
+                                          type="button"
+                                          className="dw-btn-ghost dw-btn-sm"
+                                          disabled={updateTagAttempt.saving}
+                                          onClick={() => setEditingTag(null)}
+                                        >
+                                          取消
+                                        </button>
+                                        <button
+                                          type="submit"
+                                          className="dw-btn-primary dw-btn-sm"
+                                          disabled={!canSaveTag}
+                                        >
+                                          保存
+                                        </button>
+                                      </div>
+                                    </form>
+                                  );
+                                }
+                                return (
+                                  <div key={child.id} className="dw-tag-mgmt-row is-child">
+                                    <div className="dw-tag-row-info">
+                                      <span
+                                        className="dw-tag-dot is-child"
+                                        style={{ background: parentColorCss }}
+                                        aria-hidden="true"
+                                      />
+                                      <span className="dw-tag-row-name">#{child.name}</span>
+                                      <span className="dw-tag-row-meta tabular-nums">
+                                        {childCount} 项任务
+                                      </span>
+                                    </div>
+                                    <div className="dw-tag-row-actions">
+                                      <button
+                                        type="button"
+                                        className="dw-tag-edit-trigger"
+                                        disabled={updateTagAttempt.saving || deleteTagAttempt.saving}
+                                        onClick={() => {
+                                          setAddingChildParentId(null);
+                                          setEditingTag({
+                                            id: child.id,
+                                            name: child.name,
+                                            color: parent.color,
+                                            parentId: parent.id,
+                                          });
+                                        }}
+                                      >
+                                        编辑
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="dw-btn-text-danger"
+                                        disabled={deleteTagAttempt.saving}
+                                        onClick={() => {
+                                          if (deleteTagAttempt.pending.current) return;
+                                          if (editingTag?.id === child.id) setEditingTag(null);
+                                          setDeleteTagFailed(false);
+                                          setDeleteTagTarget({
+                                            tag: child,
+                                            count: childCount,
+                                            childCount: 0,
+                                            parentTag: parent,
+                                          });
+                                        }}
+                                      >
+                                        删除
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+
+                              {isAddingChild && (
+                                <form
+                                  className="dw-tag-mgmt-row is-child is-editing"
+                                  onSubmit={(e) => void handleAddChildTag(e, parent)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setAddingChildParentId(null);
+                                      setNewChildName("");
+                                    }
+                                  }}
+                                >
+                                  <div className="dw-tag-edit-main">
+                                    <span
+                                      className="dw-tag-dot is-child"
+                                      style={{ background: parentColorCss }}
+                                      aria-hidden="true"
+                                    />
+                                    <input
+                                      type="text"
+                                      className="dw-input dw-tag-edit-input"
+                                      aria-label={`在 ${parent.name} 下新增二级标签`}
+                                      maxLength={24}
+                                      autoFocus
+                                      disabled={createTagAttempt.saving}
+                                      value={newChildName}
+                                      onChange={(e) => setNewChildName(e.target.value)}
+                                      placeholder={`在「${parent.name}」下新建二级标签（如：项目A）`}
+                                    />
+                                  </div>
+                                  <div className="dw-tag-edit-actions">
+                                    <button
+                                      type="button"
+                                      className="dw-btn-ghost dw-btn-sm"
+                                      disabled={createTagAttempt.saving}
+                                      onClick={() => {
+                                        setAddingChildParentId(null);
+                                        setNewChildName("");
+                                      }}
+                                    >
+                                      取消
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      className="dw-btn-primary dw-btn-sm"
+                                      disabled={
+                                        createTagAttempt.saving ||
+                                        !newChildName.trim().replace(/^#/, "").trim()
+                                      }
+                                    >
+                                      添加
+                                    </button>
+                                  </div>
+                                </form>
+                              )}
                             </div>
-                          </form>
-                        );
-                      }
-                      return (
-                        <div key={tg.id} className="dw-tag-mgmt-row">
-                          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                            <span
-                              style={{
-                                width: 10,
-                                height: 10,
-                                borderRadius: 999,
-                                background: TAG_COLOR_CSS[tg.color] ?? TAG_COLOR_CSS.blue,
-                                flexShrink: 0,
-                              }}
-                              aria-hidden="true"
-                            />
-                            <span style={{ fontWeight: 500 }}>#{tg.name}</span>
-                            <span style={{ fontSize: 12, color: "var(--w-text-3)" }} className="tabular-nums">
-                              {getTagColorLabel(tg.color, resolvedTheme)} · {count} 项任务
-                            </span>
-                          </div>
-                          <div className="dw-tag-row-actions">
-                            <button
-                              type="button"
-                              className="dw-tag-edit-trigger"
-                              disabled={updateTagAttempt.saving || deleteTagAttempt.saving}
-                              onClick={() => setEditingTag({ id: tg.id, name: tg.name, color: tg.color })}
-                            >
-                              编辑
-                            </button>
-                            <button
-                              type="button"
-                              className="dw-btn-text-danger"
-                              disabled={deleteTagAttempt.saving}
-                              onClick={() => {
-                                if (deleteTagAttempt.pending.current) return;
-                                if (editingTag?.id === tg.id) setEditingTag(null);
-                                setDeleteTagFailed(false);
-                                setDeleteTagTarget({ tag: tg, count });
-                              }}
-                            >
-                              删除
-                            </button>
-                          </div>
+                          )}
                         </div>
                       );
                     })}
                   </div>
 
-                  <form
-                    onSubmit={handleAddTag}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
-                      paddingTop: 10,
-                      borderTop: "1px solid var(--w-border)",
-                    }}
-                  >
+                  <form onSubmit={handleAddTag} className="dw-tag-add-form">
                     <input
                       type="text"
-                      className="dw-input"
-                      style={{ flex: 1, height: 32, padding: "0 10px" }}
+                      className="dw-input dw-tag-add-input"
+                      maxLength={24}
                       value={newTagName}
                       disabled={createTagAttempt.saving}
                       onChange={(e) => setNewTagName(e.target.value)}
-                      placeholder="新标签名（如：副业）"
+                      placeholder={
+                        effectiveNewTagParent
+                          ? `在「${effectiveNewTagParent.name}」下新建二级标签`
+                          : "新标签名（如：副业、项目A）"
+                      }
                     />
-                    <FluentSelect<TagColor>
-                      ariaLabel="选择标签颜色"
-                      style={{ width: 118 }}
-                      value={newTagColor}
+                    <FluentSelect<string>
+                      ariaLabel="选择标签层级"
+                      style={{ width: 138 }}
+                      value={effectiveNewTagParent?.id ?? ""}
                       disabled={createTagAttempt.saving}
-                      onChange={setNewTagColor}
-                      options={(["blue", "indigo", "emerald", "amber", "rose"] as const).map((color) => ({
-                        value: color,
-                        label: getTagColorLabel(color, resolvedTheme, true),
-                        dotColor: TAG_COLOR_CSS[color],
-                      }))}
+                      onChange={setNewTagParentId}
+                      options={[
+                        { value: "", label: "一级标签" },
+                        ...topLevelTags.map((pt) => ({
+                          value: pt.id,
+                          label: `${pt.name} / 二级`,
+                          title: `作为「${pt.name}」的二级标签`,
+                          dotColor: TAG_COLOR_CSS[pt.color] ?? TAG_COLOR_CSS.blue,
+                        })),
+                      ]}
                     />
+                    {effectiveNewTagParent ? (
+                      <span
+                        className="dw-tag-inherited-color"
+                        title={`二级标签自动采用父标签「${effectiveNewTagParent.name}」的颜色`}
+                      >
+                        <span
+                          className="dw-tag-dot is-child"
+                          style={{
+                            background:
+                              TAG_COLOR_CSS[effectiveNewTagParent.color] ?? TAG_COLOR_CSS.blue,
+                          }}
+                          aria-hidden="true"
+                        />
+                        <span>跟随父色</span>
+                      </span>
+                    ) : (
+                      <FluentSelect<TagColor>
+                        ariaLabel="选择标签颜色"
+                        style={{ width: 112 }}
+                        value={newTagColor}
+                        disabled={createTagAttempt.saving}
+                        onChange={setNewTagColor}
+                        options={(["blue", "indigo", "emerald", "amber", "rose"] as const).map(
+                          (color) => ({
+                            value: color,
+                            label: getTagColorLabel(color, resolvedTheme, true),
+                            dotColor: TAG_COLOR_CSS[color],
+                          }),
+                        )}
+                      />
+                    )}
                     <button type="submit" className="dw-btn-primary" disabled={createTagAttempt.saving}>
                       + 新增标签
                     </button>
@@ -1464,14 +1893,26 @@ export function SettingsView({
         >
           <div className="dw-modal-header">
             <span className="dw-modal-title" id="dw-delete-tag-title">
-              删除标签？
+              {deleteTagTarget.parentTag
+                ? "删除二级标签？"
+                : deleteTagTarget.childCount > 0
+                  ? "删除标签及二级标签？"
+                  : "删除标签？"}
             </span>
           </div>
           <div className="dw-modal-form">
             <p id="dw-delete-tag-desc" style={{ margin: 0, overflowWrap: "anywhere" }}>
-              {deleteTagTarget.count > 0
-                ? `将删除标签「#${deleteTagTarget.tag.name}」，关联的 ${deleteTagTarget.count} 项任务及对应草稿、重复规则将变为无标签。此操作无法撤销。`
-                : `将删除标签「#${deleteTagTarget.tag.name}」，对应草稿和重复规则中的该标签也会一并清除。此操作无法撤销。`}
+              {deleteTagTarget.parentTag
+                ? deleteTagTarget.count > 0
+                  ? `将删除二级标签「#${deleteTagTarget.tag.name}」，关联的 ${deleteTagTarget.count} 项任务及对应草稿、重复规则将退回至父标签「#${deleteTagTarget.parentTag.name}」。此操作无法撤销。`
+                  : `将删除二级标签「#${deleteTagTarget.tag.name}」，对应草稿和重复规则中的该标签将退回至父标签「#${deleteTagTarget.parentTag.name}」。此操作无法撤销。`
+                : deleteTagTarget.childCount > 0
+                  ? deleteTagTarget.count > 0
+                    ? `将删除标签「#${deleteTagTarget.tag.name}」及其下 ${deleteTagTarget.childCount} 个二级标签，关联的共 ${deleteTagTarget.count} 项任务及对应草稿、重复规则将变为无标签。此操作无法撤销。`
+                    : `将删除标签「#${deleteTagTarget.tag.name}」及其下 ${deleteTagTarget.childCount} 个二级标签，对应草稿和重复规则中的相关标签也会一并清除。此操作无法撤销。`
+                  : deleteTagTarget.count > 0
+                    ? `将删除标签「#${deleteTagTarget.tag.name}」，关联的 ${deleteTagTarget.count} 项任务及对应草稿、重复规则将变为无标签。此操作无法撤销。`
+                    : `将删除标签「#${deleteTagTarget.tag.name}」，对应草稿和重复规则中的该标签也会一并清除。此操作无法撤销。`}
             </p>
             {deleteTagFailed && (
               <p role="alert" style={{ margin: 0, color: "var(--w-rose-text)" }}>

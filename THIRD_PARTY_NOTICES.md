@@ -3,7 +3,7 @@
 ## Dayweave (今序)
 
 - **Repository**: https://github.com/haoyz629/dayweave
-- **Upstream Baseline**: `v0.2.16`
+- **Upstream Baseline**: `v0.2.19`
 - **License**: MIT License
 - **Original Copyright**: `Copyright (c) 2026 今序开发者`
 

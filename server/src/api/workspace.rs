@@ -1,13 +1,13 @@
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::AuthUser;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::models::{
     DraftDto, DraftInput, SubtaskSchedule, TagDto, TaskDto, TaskInput, TaskScheduleChange,
-    WorkspaceSnapshotDto,
+    TrashKind, UndoRestartTaskInput, WorkspaceSnapshotDto,
 };
 use crate::AppState;
 
@@ -22,6 +22,22 @@ pub struct SetSettingRequest {
 pub struct TagRequest {
     pub name: String,
     pub color: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoCancelRequest {
+    #[serde(default)]
+    pub expected_updated_at: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EmptyTrashQuery {
+    #[serde(default)]
+    pub kind: Option<TrashKind>,
 }
 
 #[derive(Deserialize)]
@@ -84,7 +100,7 @@ pub async fn create_tag(
     Ok(Json(
         state
             .storage
-            .create_tag(user.id, &req.name, &req.color)
+            .create_tag(user.id, &req.name, &req.color, req.parent_id.as_deref())
             .await?,
     ))
 }
@@ -98,7 +114,13 @@ pub async fn update_tag(
     Ok(Json(
         state
             .storage
-            .update_tag(user.id, &id, &req.name, &req.color)
+            .update_tag(
+                user.id,
+                &id,
+                &req.name,
+                &req.color,
+                req.parent_id.as_deref(),
+            )
             .await?,
     ))
 }
@@ -175,6 +197,59 @@ pub async fn set_subtask_schedule(
     ))
 }
 
+pub async fn cancel_task(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<TaskDto>> {
+    if state.pomodoro.is_task_actively_bound(user.id, &id).await {
+        return Err(AppError::Domain(
+            "该任务正在番茄专注中，请先结束或解绑当前专注后再取消".into(),
+        ));
+    }
+    Ok(Json(state.storage.cancel_task(user.id, &id).await?))
+}
+
+pub async fn undo_cancel_task(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<String>,
+    body: Option<Json<UndoCancelRequest>>,
+) -> AppResult<Json<TaskDto>> {
+    let expected = body.and_then(|Json(req)| req.expected_updated_at);
+    Ok(Json(
+        state
+            .storage
+            .undo_cancel_task(user.id, &id, expected.as_deref())
+            .await?,
+    ))
+}
+
+pub async fn restart_task(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<TaskDto>> {
+    Ok(Json(state.storage.restart_task(user.id, &id).await?))
+}
+
+pub async fn undo_restart_task(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    Json(input): Json<UndoRestartTaskInput>,
+) -> AppResult<Json<TaskDto>> {
+    if state
+        .pomodoro
+        .is_task_actively_bound(user.id, &input.task_id)
+        .await
+    {
+        return Err(AppError::Domain("该任务正在番茄专注中，暂无法撤销重启".into()));
+    }
+    Ok(Json(
+        state.storage.undo_restart_task(user.id, input).await?,
+    ))
+}
+
 pub async fn soft_delete_task(
     State(state): State<AppState>,
     AuthUser(user): AuthUser,
@@ -203,8 +278,12 @@ pub async fn purge_task(
 pub async fn empty_trash(
     State(state): State<AppState>,
     AuthUser(user): AuthUser,
+    Query(query): Query<EmptyTrashQuery>,
 ) -> AppResult<Json<EmptyTrashResponse>> {
-    let deleted = state.storage.empty_trash(user.id).await?;
+    let deleted = state
+        .storage
+        .empty_trash(user.id, query.kind.unwrap_or(TrashKind::Task))
+        .await?;
     Ok(Json(EmptyTrashResponse { deleted }))
 }
 

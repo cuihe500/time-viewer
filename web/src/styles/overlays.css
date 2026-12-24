@@ -95,6 +95,24 @@
   flex-shrink: 0;
 }
 
+.dw-drawer-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.dw-insp-cancelled-banner {
+  padding: 8px 10px;
+  border-radius: var(--w-radius-md);
+  border: 1px solid var(--w-border-strong);
+  background: var(--w-subtle);
+  color: var(--w-text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .dw-saved-hint {
   font-size: 12px;
   color: var(--w-text-3);
@@ -111,6 +129,11 @@
   background: var(--w-accent-soft);
   border: 1px solid var(--w-accent-border);
   color: var(--w-accent-ink);
+}
+.dw-insp-badge.is-cancelled {
+  background: var(--w-subtle);
+  border-color: var(--w-border-strong);
+  color: var(--w-text-2);
 }
 .dw-insp-dirty-badge {
   font-size: 11px;
@@ -216,11 +239,16 @@
   cursor: pointer;
   transition: background var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease), border-color var(--w-dur-fast) var(--w-ease);
 }
-.dw-choice-pill:hover {
+.dw-choice-pill:hover:not(:disabled) {
   color: var(--w-text);
   border-color: var(--w-border-strong);
 }
-.dw-choice-pill.is-active {
+.dw-choice-pill:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.dw-choice-pill.is-active,
+.dw-choice-pill.is-parent-active {
   background: var(--w-accent-soft);
   border-color: var(--w-accent-border);
   color: var(--w-accent-ink);
@@ -231,6 +259,152 @@
   border-color: var(--w-text-2);
   color: var(--w-text);
   font-weight: 600;
+}
+.dw-choice-pill.has-children {
+  padding-right: 7px;
+}
+.dw-choice-pill-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 6px;
+  border-left: 1px solid var(--w-divider-soft);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--w-text-3);
+}
+.dw-choice-pill.is-active .dw-choice-pill-sub,
+.dw-choice-pill.is-parent-active .dw-choice-pill-sub {
+  border-left-color: var(--w-accent-border);
+  color: var(--w-accent-ink);
+  opacity: 0.88;
+}
+.dw-choice-pill-chev {
+  flex-shrink: 0;
+  transition: transform var(--w-dur-fast) var(--w-ease);
+}
+.dw-choice-pill.is-expanded .dw-choice-pill-chev {
+  transform: rotate(180deg);
+}
+.dw-insp-tag-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 72%;
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+.dw-insp-tag-path-parent {
+  color: var(--w-text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+.dw-insp-tag-path-sep {
+  color: var(--w-text-3);
+  opacity: 0.6;
+  flex-shrink: 0;
+}
+.dw-insp-tag-path-leaf {
+  color: var(--w-text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dw-choice-pill.is-subtag {
+  height: 26px;
+  padding: 0 10px;
+  gap: 5px;
+  font-size: 12px;
+}
+.dw-insp-subtag-tray {
+  position: relative;
+  margin-top: 8px;
+  padding: 8px 10px 9px 12px;
+  border-radius: var(--w-radius-lg);
+  border: 1px solid var(--w-border);
+  background: var(--w-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.dw-insp-subtag-tray::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2.5px;
+  border-radius: 0 2px 2px 0;
+  background: var(--dw-subtag-accent, var(--w-accent-border));
+}
+.dw-insp-subtag-tray-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 18px;
+}
+.dw-insp-subtag-tray-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--w-text-3);
+}
+.dw-insp-subtag-tray-title > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dw-insp-subtag-tray-hint {
+  font-size: 11px;
+  color: var(--w-text-3);
+  opacity: 0.78;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.dw-insp-subtag-clear {
+  border: none;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: var(--w-radius-sm);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--w-text-3);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease);
+}
+.dw-insp-subtag-clear:hover:not(:disabled) {
+  background: var(--w-hover);
+  color: var(--w-text);
+}
+.dw-insp-subtag-clear:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dw-insp-subtag-tray {
+    animation: dw-subtag-tray-in 120ms var(--w-ease);
+  }
+}
+@keyframes dw-subtag-tray-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .dw-prio-btn {
@@ -260,14 +434,15 @@
   grid-template-columns: repeat(3, 1fr);
   gap: 2px;
   padding: 2px;
-  border-radius: 9px;
+  border-radius: min(9px, var(--w-radius-lg));
   border: 1px solid var(--w-seg-track-border);
   background: var(--w-seg-track);
+  box-shadow: var(--w-seg-track-shadow);
 }
 .dw-mode-btn {
   height: 28px;
   padding: 0 4px;
-  border-radius: 7px;
+  border-radius: min(7px, var(--w-radius-md));
   border: 1px solid transparent;
   background: transparent;
   color: var(--w-text-2);
@@ -277,11 +452,13 @@
   transition: background var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease), border-color var(--w-dur-fast) var(--w-ease);
 }
 .dw-mode-btn:hover:not(:disabled):not(.is-active) {
+  background: var(--w-seg-hover);
   color: var(--w-text);
 }
 .dw-mode-btn.is-active {
   background: var(--w-seg-thumb);
   border-color: var(--w-seg-thumb-border);
+  box-shadow: var(--w-seg-thumb-shadow);
   color: var(--w-seg-active-text);
   font-weight: 600;
 }
@@ -637,7 +814,7 @@ dialog.dw-modal::backdrop {
 }
 .dw-modal-draft-item-state.is-current {
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: min(5px, var(--w-radius-sm));
   background: var(--w-accent-soft);
   color: var(--w-accent-ink);
   font-size: 11px;
@@ -676,7 +853,7 @@ dialog.dw-modal::backdrop {
   transform: translateX(-50%);
   z-index: var(--z-toast);
   padding: 9px 12px 9px 14px;
-  border-radius: 11px;
+  border-radius: min(11px, var(--w-radius-card));
   border: 1px solid var(--w-border-strong);
   background: var(--w-surface-float);
   backdrop-filter: blur(12px);
@@ -714,7 +891,7 @@ dialog.dw-modal::backdrop {
 .dw-toast-action {
   height: 26px;
   padding: 0 9px;
-  border-radius: 6px;
+  border-radius: min(6px, var(--w-radius-sm));
   border: 1px solid var(--w-accent-border);
   background: var(--w-accent-soft);
   color: var(--w-accent-ink);
@@ -735,12 +912,9 @@ dialog.dw-modal::backdrop {
   color: var(--w-accent-on);
 }
 .dw-toast-undo:hover .dw-kbd {
-  background: rgba(255, 255, 255, 0.2);
+  background: color-mix(in srgb, var(--w-accent-on) 20%, transparent);
   border-color: transparent;
   color: var(--w-accent-on);
-}
-:root[data-theme="dark"] .dw-toast-undo:hover .dw-kbd {
-  background: rgba(255, 255, 255, 0.18);
 }
 
 .dw-pomo-confirm {
@@ -750,7 +924,7 @@ dialog.dw-modal::backdrop {
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(15, 23, 42, 0.34);
+  background: var(--w-scrim-modal);
   backdrop-filter: blur(4px);
 }
 .dw-pomo-confirm-card {
@@ -774,25 +948,41 @@ dialog.dw-modal::backdrop {
   gap: 8px;
 }
 .dw-pomo-confirm-card button {
-  height: 30px;
+  height: 32px;
   padding: 0 12px;
-  border-radius: 7px;
-  border: 1px solid var(--w-border);
-  background: var(--w-card);
-  color: var(--w-text-2);
-  font-size: 12.5px;
-  font-weight: 600;
+  border-radius: var(--w-radius-md);
+  border: var(--w-card-border-w) solid var(--w-border-strong);
+  background: var(--w-btn-ghost-bg);
+  color: var(--w-text);
+  box-shadow: var(--w-btn-ghost-shadow);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
   cursor: pointer;
+  transition: border-color var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease), background-color var(--w-dur-fast) var(--w-ease), transform var(--w-dur-fast) var(--w-ease);
 }
 .dw-pomo-confirm-card button:hover {
-  border-color: var(--w-border-strong);
-  color: var(--w-text);
+  border-color: var(--w-accent-border);
+  background: var(--w-btn-ghost-hover);
+  color: var(--w-accent-ink);
+}
+.dw-pomo-confirm-card button:active {
+  transform: translateY(1px);
 }
 .dw-pomo-confirm-card button.is-primary {
-  border-color: transparent;
+  border: none;
+  padding: 0 14px;
   background: var(--w-tomato);
   color: var(--w-accent-on);
+  box-shadow: var(--w-btn-primary-shadow);
+  font-size: 13px;
 }
 .dw-pomo-confirm-card button.is-primary:hover {
   background: var(--w-tomato-hover);
+  color: var(--w-accent-on);
 }

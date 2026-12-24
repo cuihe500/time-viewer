@@ -56,7 +56,7 @@ export function WebPomodoroPanel({
       done: boolean;
     })[] = [];
     for (const task of tasks) {
-      if (task.deletedAt) continue;
+      if (task.deletedAt || task.cancelledAt) continue;
       const isToday =
         (task.mode === "timeline" && task.date === todayDate) ||
         (task.mode === "flex" && task.dateStart <= todayDate && task.dateEnd >= todayDate);

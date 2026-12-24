@@ -4,7 +4,10 @@ import { createPortal } from "react-dom";
 export interface FluentSelectOption<T extends string | number = string> {
   value: T;
   label: string;
+  title?: string;
   dotColor?: string;
+  badge?: string | number;
+  depth?: 0 | 1;
 }
 
 interface FluentSelectProps<T extends string | number = string> {
@@ -15,6 +18,8 @@ interface FluentSelectProps<T extends string | number = string> {
   placeholder?: string;
   compact?: boolean;
   disabled?: boolean;
+  align?: "left" | "right";
+  menuMinWidth?: number;
   style?: React.CSSProperties;
 }
 
@@ -26,6 +31,8 @@ export function FluentSelect<T extends string | number = string>({
   placeholder = "请选择",
   compact = false,
   disabled = false,
+  align = "left",
+  menuMinWidth,
   style,
 }: FluentSelectProps<T>) {
   const [open, setOpen] = useState(false);
@@ -50,7 +57,11 @@ export function FluentSelect<T extends string | number = string>({
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
       const menuHeight = Math.min(260, options.length * 32 + 12);
-      const width = Math.max(rect.width, 136);
+      const minW = Math.max(rect.width, menuMinWidth ?? 136);
+      const maxW = Math.max(minW, 240);
+      const renderedW = menuRef.current
+        ? Math.min(Math.max(minW, menuRef.current.offsetWidth), maxW)
+        : minW;
       const pad = 10;
       const spaceBelow = window.innerHeight - rect.bottom - pad;
       const spaceAbove = rect.top - pad;
@@ -58,8 +69,9 @@ export function FluentSelect<T extends string | number = string>({
         spaceBelow >= menuHeight || spaceBelow >= spaceAbove
           ? Math.min(window.innerHeight - menuHeight - pad, rect.bottom + 5)
           : Math.max(pad, rect.top - menuHeight - 5);
-      const left = Math.max(pad, Math.min(rect.left, window.innerWidth - width - pad));
-      setMenuPos({ top: Math.round(top), left: Math.round(left), width: Math.round(width) });
+      const preferredLeft = align === "right" ? rect.right - renderedW : rect.left;
+      const left = Math.max(pad, Math.min(preferredLeft, window.innerWidth - renderedW - pad));
+      setMenuPos({ top: Math.round(top), left: Math.round(left), width: Math.round(minW) });
     }
     updatePosition();
     window.addEventListener("resize", updatePosition);
@@ -68,7 +80,7 @@ export function FluentSelect<T extends string | number = string>({
       window.removeEventListener("resize", updatePosition);
       window.removeEventListener("scroll", updatePosition, true);
     };
-  }, [open, options.length]);
+  }, [open, options.length, align, menuMinWidth]);
 
   useEffect(() => {
     if (!open) return;
@@ -81,6 +93,7 @@ export function FluentSelect<T extends string | number = string>({
     }
     function handleEsc(e: globalThis.KeyboardEvent) {
       if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
         setOpen(false);
         triggerRef.current?.focus();
@@ -133,6 +146,7 @@ export function FluentSelect<T extends string | number = string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
+        title={selected ? (selected.title ?? selected.label) : placeholder}
         disabled={disabled}
         style={style}
         onClick={() => setOpen((v) => !v)}
@@ -143,7 +157,7 @@ export function FluentSelect<T extends string | number = string>({
           {selected?.dotColor && (
             <span className="dw-fselect-dot" style={{ background: selected.dotColor }} />
           )}
-          <span>{selected ? selected.label : placeholder}</span>
+          <span className="dw-fselect-label">{selected ? selected.label : placeholder}</span>
         </span>
         <span className="dw-fselect-chevron" aria-hidden="true">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -164,6 +178,7 @@ export function FluentSelect<T extends string | number = string>({
               top: `${menuPos.top}px`,
               left: `${menuPos.left}px`,
               minWidth: `${menuPos.width}px`,
+              maxWidth: `${Math.max(menuPos.width, 240)}px`,
             }}
             onMouseDown={(e) => e.stopPropagation()}
           >
@@ -176,6 +191,7 @@ export function FluentSelect<T extends string | number = string>({
                   type="button"
                   role="option"
                   aria-selected={isSelected}
+                  title={opt.title ?? opt.label}
                   onMouseEnter={() => setHighlightIndex(idx)}
                   onClick={() => {
                     onChange(opt.value);
@@ -184,26 +200,34 @@ export function FluentSelect<T extends string | number = string>({
                   }}
                   className={`dw-fselect-option${isSelected ? " is-selected" : ""}${
                     isHighlighted ? " is-highlighted" : ""
-                  }`}
+                  }${opt.depth === 1 ? " is-nested" : ""}`}
                 >
                   <span className="dw-fselect-opt-main">
+                    {opt.depth === 1 && <span className="dw-fselect-branch" aria-hidden="true" />}
                     {opt.dotColor && (
                       <span className="dw-fselect-dot" style={{ background: opt.dotColor }} />
                     )}
-                    <span>{opt.label}</span>
+                    <span className="dw-fselect-label">{opt.label}</span>
                   </span>
-                  {isSelected && (
-                    <svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      aria-hidden="true"
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
+                  {(opt.badge !== undefined || isSelected) && (
+                    <span className="dw-fselect-opt-right">
+                      {opt.badge !== undefined && (
+                        <span className="dw-fselect-opt-badge tabular-nums">{opt.badge}</span>
+                      )}
+                      {isSelected && (
+                        <svg
+                          width="13"
+                          height="13"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          aria-hidden="true"
+                        >
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      )}
+                    </span>
                   )}
                 </button>
               );

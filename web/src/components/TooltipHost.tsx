@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { formatTaskNoteMultilinePreview, formatTaskNotePreview } from "../utils/markdownNote";
 
 export type TooltipSide = "top" | "right" | "bottom" | "left";
 
@@ -30,7 +31,8 @@ export function tip(content: string | undefined | null, opts?: TooltipOptions): 
 }
 
 export function noteTip(note: string, sub?: string) {
-  return { ...tip(note, { sub, side: "top" }), "data-dw-tip-note": "" };
+  const preview = formatTaskNoteMultilinePreview(note);
+  return { ...tip(preview, { sub, side: "top" }), "data-dw-tip-note": "" };
 }
 
 export interface TaskTooltipFields {
@@ -48,7 +50,7 @@ export interface TaskTooltipFields {
 
 export function taskTip(fields: TaskTooltipFields, side: TooltipSide = "top"): TooltipDataAttrs {
   // Newlines separate metadata rows. Keep the entire note in its own clamped row.
-  const note = fields.note?.trim().replace(/[\r\n]+/g, " ");
+  const note = formatTaskNotePreview(fields.note);
   const lines = [
     fields.parent ? `所属：${fields.parent}` : "",
     fields.schedule ? `安排：${fields.schedule}` : "",
