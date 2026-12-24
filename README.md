@@ -1,95 +1,119 @@
-# time-viewer
+# Time Viewer
 
-> 面向个人与亲密小圈子（伴侣 / 好友）的 **AI 驱动日常任务跟踪、多维时间可视化与主动提醒 Web 看板（PWA）**。
+> **把待办放进真实的一天。**
+> 跨平台、多用户隔离的自托管 Web 任务排程与番茄专注工作台。
 
-![Status](https://img.shields.io/badge/status-v1.5%20delivered-emerald)
-![Frontend](https://img.shields.io/badge/frontend-React%2019%20%2B%20Vite%20%2B%20TS-61dafb)
-![Backend](https://img.shields.io/badge/backend-Go%201.25%2B-00add8)
-![Database](https://img.shields.io/badge/database-PostgreSQL%2016%2B-336791)
-
----
-
-## ✨ 为什么做 time-viewer？
-
-平时和伴侣、朋友或同事聊完几句话，里面往往夹杂着待办、会议、等对方回复的事、未来某天的共同计划。传统工具录入繁琐、难以直观看到跨天排期，而大型协作软件又过于冰冷臃肿。
-
-**time-viewer** 希望做到：**聊完天打开看板，说一段话、粘贴聊天记录或传张截图，AI 帮你把里面的事项、时间、子步骤、人物与归属项目全部拆解标注出来，确认后自动落到甘特图与多维视图里，并在关键节点准时推送提醒。**
+![Version](https://img.shields.io/badge/version-1.0.0-286df2)
+![Backend](https://img.shields.io/badge/backend-Rust%20%2B%20Axum%200.8-orange)
+![Storage](https://img.shields.io/badge/storage-PostgreSQL%20%7C%20SQLite-10b981)
+![Frontend](https://img.shields.io/badge/frontend-React%2018%20%2B%20Vite%205%20%2B%20TS-61dafb)
+![License](https://img.shields.io/badge/license-MIT-blue)
 
 ---
 
-## 🎯 核心特性规划
+## 核心特性（v1.0）
 
-- **🎙️ 全能多模态 AI 捕获与深度拆解**
-  - 支持**语音录音转写**、**粘贴长文本/聊天记录**、**聊天截图/海报识图**，以及**自然语言修改与查询**。
-  - 自动识别并标注多种类型：**待办任务**、**日程会议**、**等待/跟进项**、**备忘/承诺**、**周期事项**与**里程碑**。
-  - 每次录入生成**结构化拆解预览卡片**，可微调后一键入库，并完整保留原始语音/文本溯源；模糊时间自动归入**待排期池**，不打断速记。
-- **🗓️ 六大联动视图 & 温暖轻盈的防臃肿排布**
-  - 底层统一事项模型，通过单焦点主画布 + 三级渐进式信息披露，优雅承载：
-    1. **今日聚焦**：今日必做、临近日程、到期催办、共同项目动态
-    2. **甘特图 / 时间轴（核心）**：个人与共同项目泳道、侧边待排期池拖拽落定、父子层级、里程碑、前置依赖连线、日/周/月/季缩放与成员忙闲对比
-    3. **日历视图**：月 / 周 / 日时间块（Time-blocking）
-    4. **状态看板（Kanban）**：待排期 / 待办 / 进行中 / 等待他人 / 已完成
-    5. **多维清单 / 表格**：强筛选与批量操作
-    6. **人物 / 跟进视角**：按关联人物聚合共同计划、我的承诺与等待回复事项
-  - 双端响应式 + PWA：手机端极速速记与查阅，电脑大屏全局排期统筹。
-- **👥 独立个人空间 + 共同项目轻量协作**
-  - 个人空间默认严格私密，互不打扰；与伴侣/好友创建的**共同项目**支持共享排期、指派负责人、简短备注与 SSE 实时同步。
-- **🔔 高触达主动提醒**
-  - 内置轻量提醒调度器，优先支持 **Bark**、**企业微信 / 飞书 / 钉钉机器人**、**微信推送（Server酱/PushPlus）** 与 **自定义 Webhook**。
-- **🔌 可插拔 AI Provider**
-  - 统一抽象 STT 与 OpenAI 兼容 LLM/VLM 接口，自由切换云端模型（Gemini / GPT / DeepSeek / Qwen 等）或本地私有化模型（Ollama / Faster-Whisper）。
-- **🪶 极致轻量化私有化部署**
-  - 前端构建产物直接嵌入单一 Go 二进制中，**默认 Docker Compose 仅运行 1 个应用容器**，无 Redis、无消息队列、无独立 Node 运行时，外接部署方既有 PostgreSQL 16+ 即可启动。
+- **三态任务编织工作台**
+  - **待安排（Pool）**：快速收集未定时间的任务，随时一键排入空档或直接拖拽至时间轴/月历。
+  - **全天 / 多日（Flex）**：管理跨日事项，支持将单个子任务独立排入父任务日期范围内的具体时段。
+  - **24 小时非独占时间轴（Timeline）**：支持重叠日程自动分列、拖拽移动、上下边缘拉伸改时长、空白处拖选新建，以及逾期任务避开冲突一键顺延与撤销。
+- **智能快录与独立草稿箱**
+  - 顶部单行支持解析日期（今天/明天/下周五/12月25日）、时间（`14:30`）、时长（`45m`/`1.5h`）、优先级（`#P1`/`#P2`）、全天（`#全天`）与标签（`#工作`）。
+  - 详细新建弹窗支持关闭自动存草稿，从草稿提交时在单事务内转正并清理原草稿。
+- **月历、农历与中国法定节假日**
+  - 展示多日任务连续跨日条、农历与二十四节气、法定节假日「休 / 班」角标，内置 2026 基准数据并支持从 `NateScarlet/holiday-cn` 增量更新。
+- **重复规则与历史快照保护**
+  - 支持每天、法定工作日、每周多选、每月固定日、每年及自定义间隔；改规则或调整未来时间时自动冻结历史快照，历史记录不漂移。
+- **多维看板与番茄专注**
+  - 内置复盘洞察（完成率、趋势曲线、时段热力图、任务/标签分布）与未来安排负荷看板，支持导出 Markdown。
+  - 服务端按用户隔离状态机驱动的番茄专注面板（含心流顺延与 Web Audio API 提示音），独立统计专注历史。
+- **多用户隔离与便携备份**
+  - 首位注册用户自动成为管理员，默认采用一次性邀请码制（`TV-XXXX-XXXX-XXXX`），支持备注、有效期与作废管理；每位用户拥有完全独立的个人工作区。
+  - 支持导出 `.tv-backup` 备份，并**兼容导入 Dayweave `.dayweave-backup` 备份文件**。
+- **三套双明暗 OKLCH 主题**：Skylight 天光云母、Coral 温润棉纸、Terrazzo 建筑暖纸，均支持浅色 / 暗色 / 跟随系统；登录/注册页与主工作台共享同一套视觉令牌。
 
 ---
 
-## 🛠️ 技术栈
+## 双存储架构（PostgreSQL & Per-User SQLite）
 
-| 层级 | 技术选型 |
-| :--- | :--- |
-| **前端** | React 19 + Vite + TypeScript + Tailwind CSS v4 + shadcn/ui + TanStack Query + Zustand + `@dnd-kit/core` + `vite-plugin-pwa` |
-| **后端** | Go 1.23+ + `go-chi/chi` + `pgx/v5` + `sqlc` + `goose` + 原生 SSE |
-| **数据库** | PostgreSQL 16+（由部署方外部基础设施提供，应用启动时自动执行迁移） |
-| **部署** | Docker 单应用容器（Go `embed.FS` 静态资源托管） |
+Time Viewer 1.0 后端由单一 Rust（Axum 0.8）二进制承载并内嵌编译后的前端静态资源，根据环境变量自动选择存储引擎：
 
----
-
-## 📚 项目文档与功能实测指南
-
-核心规划、架构约束与每个功能切片的带截图验收文档：
-
-- [产品需求规划文档（PRD）](./docs/PRD.md) — 产品定位、AI 深度拆解体系、6 大视图与信息排布、协作提醒及路线图
-- [系统架构与技术设计文档](./docs/ARCHITECTURE.md) — 轻量化单体架构、PostgreSQL 数据模型、可插拔 AI 管道、提醒调度与部署设计
-- [研发章程与架构约束（CLAUDE.md）](./CLAUDE.md) — 技术红线、安全隐私铁律、AI-Friendly 契约工作流与编码规范
-- [OpenAPI 3.1 接口契约](./docs/openapi.yaml) — 全量前后端强类型接口定义
-- **功能说明文档（附真实环境实测截图）**：
-  - [Slice 4 — 甘特时间轴、待排期池拖拽与 DAG 依赖顺延](./docs/features/s4-gantt-timeline.md)
-  - [Slice 5 — SKIP LOCKED 提醒调度器与 7 通道加密推送](./docs/features/s5-reminders-notifications.md)
-  - [Slice 6 — 日历视图（月/周/日时间块）与多模式状态看板](./docs/features/s6-calendar-kanban.md)
-  - [Slice 7 — 人物与跟进视角、别名合并与 AI 人物归一化](./docs/features/s7-people-followup.md)
-  - [Slice 8 — 多模态 VLM 截图识图与自然语言改查（UPDATE / QUERY）](./docs/features/s8-multimodal-nl-ai.md)
-  - [Slice 9 — 共同项目实时 SSE 同步、协作变更提醒与移动端 PWA 适配](./docs/features/s9-realtime-sse-pwa.md)
-  - [Slice 10 — RRULE 周期事项、AI 每日简报、iCal 日历订阅与个人轻复盘](./docs/features/s10-rrule-brief-ical-review.md)
+| 存储模式 | 触发方式 | 多用户隔离方式 | 适用场景 |
+| :--- | :--- | :--- | :--- |
+| **PostgreSQL** | 设置 `DATABASE_URL=postgres://...` | 14 张 `tv_*` 表 + `(user_id, id)` 复合主键与复合外键约束 | 复用既有 PostgreSQL 基础设施、只读容器（`read_only: true`）与集中备份 |
+| **Per-User SQLite** | 留空或设置 `STORAGE_DRIVER=sqlite` | `auth.sqlite3` + 每位用户独立 `users/<user_id>.sqlite3` 文件 | 零外部依赖开箱即用、轻量私有部署与本地开发 |
 
 ---
 
-## 🗺️ 实施路线图
+## 快速开始
 
-- [x] **Phase 0：产品与架构规划**（PRD、系统架构设计、研发章程定稿）
-- [x] **Phase 1：MVP 核心闭环**（账号与空间、语音/文本 AI 拆解预览、今日聚焦 + 甘特图与待排期池拖拽/依赖 + 清单、7 通道加密提醒与调度器、单容器 Docker 部署）
-- [x] **Phase 2：V1.0 完整体验**（截图 VLM 多模态识图、自然语言 Diff 修改与问答查询、甘特图依赖/层级/忙闲、日历/看板/人物视角补齐、共同项目 SSE 实时同步、移动端 PWA 深度适配）
-- [x] **Phase 3：V1.5 效率进阶**（RRULE 周期事项与打卡推进、AI 每日早晚简报、ICS 只读日历订阅、个人轻复盘与 AI 洞察）
-
----
-
-## 🚀 部署说明
-
-默认部署方式为**单应用容器 + 外接既有 PostgreSQL 16+**（不包含数据库容器），前端产物通过 Go `embed.FS` 内嵌在单一二进制中。通过 `.env` 配置数据库连接与密钥即可启动：
+### 方式一：Docker 单容器部署
 
 ```bash
-# 准备环境变量（DATABASE_URL / APP_SECRET 等）
 cp .env.example .env
+# 按需配置 DATABASE_URL（PostgreSQL）或留空使用挂载卷 SQLite
 
-# 启动单应用容器（启动时自动通过 goose 执行数据库迁移）
-docker compose -f deploy/docker-compose.yml up -d
+docker compose -f deploy/docker-compose.yml up -d --build
 ```
+
+访问 `http://localhost:8080`，首次打开将引导注册首位管理员账号。构建时可通过 `--build-arg APP_VERSION=<tag>` 写入 `/api/v1/health` 返回的版本标识。
+
+### 方式二：本地开发运行
+
+需要 **Node.js 22.6+** 与 **Rust 1.88+**。
+
+```bash
+# 1. 安装前端依赖
+cd web && npm ci
+
+# 2. 启动 Rust 后端（默认监听 0.0.0.0:8080，使用 ./data SQLite）
+make dev-server
+
+# 3. 另开终端启动前端开发服务器（自动代理 /api 至 8080）
+make dev-web
+```
+
+运行全量门禁测试（61 项前端单测 + TypeScript 校验 + 前端构建 + Rust 集成测试）：
+
+```bash
+make check
+```
+
+如需运行 PostgreSQL 全量多租户集成测试（需提供测试库连接串）：
+
+```bash
+cd server && TEST_DATABASE_URL="postgres://user:pass@127.0.0.1:5432/test_db" cargo test -- --ignored
+```
+
+---
+
+## 版本规范与自动化 CI/CD
+
+本项目严格遵循 **[语义化版本 2.0.0（SemVer）](https://semver.org/lang/zh-CN/)**，通过 GitHub Actions（`.github/workflows/ci.yml` 与 `release.yml`）在原生 ARM64 环境下自动完成测试、不可变镜像构建与 GHCR 发布：
+
+- **`main` 分支推送**：自动生成符合 SemVer §9–§10 的开发预发布版本号 `<X>.<Y+1>.0-dev.<YYYYMMDD>.<run>+<shortsha>`，推送不可变镜像与 `:staging` 通道指针（对应测试环境自动部署）。
+- **`v*` SemVer 标签推送**（如 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.0-rc.1`）：校验标签严格符合 SemVer 2.0.0，推送不可变镜像与 `:production` 通道指针（正式版另标 `:latest`）并自动创建 GitHub Release（对应生产环境自动部署）。
+
+---
+
+## 项目文档导航
+
+- [AGENTS.md](./AGENTS.md)：仓库级工程契约、目录地图、多用户隔离铁律与提交门禁
+- [CLAUDE.md](./CLAUDE.md)：AI 助手与开发者研发章程
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)：系统架构、双存储表结构、REST API 路由与前端主题详则
+- [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)：开源上游致谢与 MIT 声明
+
+---
+
+## 迭代路线图
+
+- **v1.0（当前）**：跨平台 Web 架构重构、Time Viewer 品牌重塑、Rust (Axum 0.8) + PostgreSQL/SQLite 双存储、多用户邀请制隔离、完整日程编织与番茄专注工作台。
+- **后续版本规划**：移动端深度交互适配、多端实时同步（SSE/WebSocket）、远程受鉴权 MCP 服务端、主动提醒推送（Web Push / Webhook / Bark）。
+
+---
+
+## 许可与开源致谢
+
+本项目采用 [MIT License](./LICENSE)。
+
+Time Viewer 1.0 的核心三态日程调度模型、时间轴交互、重复规则快照机制与视觉主题体系基于开源项目 **[haoyz629/dayweave](https://github.com/haoyz629/dayweave)**（今序，MIT License）重构并面向跨平台多用户 Web 场景重新架构。详见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。

@@ -1,0 +1,42 @@
+[package]
+name = "time-viewer-server"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Time Viewer 1.0 — Cross-platform Web Task Scheduling & Focus Workbench"
+
+[[bin]]
+name = "time-viewer"
+path = "src/main.rs"
+
+[lib]
+name = "time_viewer_server"
+path = "src/lib.rs"
+
+[dependencies]
+argon2 = "0.5"
+axum = { version = "0.8", features = ["json"] }
+axum-extra = { version = "0.10", features = ["cookie"] }
+chrono = { version = "0.4", features = ["serde"] }
+hex = "0.4"
+mime_guess = "2"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+rust-embed = { version = "8", features = ["interpolate-folder-path"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "chrono", "uuid", "json"] }
+thiserror = "2"
+time = "0.3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "signal"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "limit"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "=1.18.1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile = "3"

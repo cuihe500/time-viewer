@@ -1,0 +1,99 @@
+/* Holiday calendar status — Unified Dayweave Precision Light Tokens */
+.holiday-calendar-settings {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--w-text-2);
+}
+
+.holiday-calendar-settings.is-compact .settings-dialog-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.holiday-calendar-settings .settings-field-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.holiday-calendar-settings .settings-field-copy strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--w-text);
+}
+
+.holiday-calendar-settings .settings-field-copy small {
+  font-size: 12px;
+  color: var(--w-text-2);
+}
+
+.holiday-calendar-settings .settings-holiday-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.holiday-calendar-settings .settings-text-button {
+  border: none;
+  background: transparent;
+  color: var(--w-accent-ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.holiday-calendar-settings .settings-text-button:hover {
+  background: var(--w-accent-soft);
+}
+
+.holiday-calendar-settings .quiet-button {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--w-radius-md);
+  border: 1px solid var(--w-border-strong);
+  background: var(--w-btn-ghost-bg);
+  color: var(--w-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color var(--w-dur-fast) var(--w-ease), background var(--w-dur-fast) var(--w-ease), color var(--w-dur-fast) var(--w-ease);
+}
+.holiday-calendar-settings .quiet-button:hover:not(:disabled) {
+  border-color: var(--w-accent-border);
+  background: var(--w-btn-ghost-hover);
+  color: var(--w-accent-ink);
+}
+.holiday-calendar-settings .quiet-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.holiday-calendar-settings .settings-holiday-details {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--w-radius-md);
+  background: var(--w-panel);
+  border: 1px solid var(--w-border);
+  font-size: 12px;
+  color: var(--w-text-2);
+}
+
+.holiday-calendar-settings .settings-holiday-details p {
+  margin: 0 0 6px;
+}
+
+.holiday-calendar-settings .settings-holiday-details ul {
+  margin: 0 0 6px;
+  padding-left: 16px;
+}
+
+.holiday-calendar-settings .holiday-update-error {
+  color: var(--w-rose-text);
+  margin: 8px 0 0;
+}

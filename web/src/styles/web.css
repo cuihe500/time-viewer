@@ -1,0 +1,743 @@
+/* =========================================================================
+   Time Viewer 1.0 Web Extensions: Unified Auth Shell, Account/Admin,
+   Web Pomodoro Popover, and Cross-Platform Responsive Safeguards
+   Strictly built on the 3-theme (skylight / coral / terrazzo) x dual-mode tokens.
+   ========================================================================= */
+
+.timeviewer-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+}
+
+.timeviewer-logo img {
+  width: 26px;
+  height: 26px;
+  display: block;
+}
+
+/* ---- Unified Pre-Auth / Auth Shell (Shares .win-app Mica & .dw-titlebar) ---- */
+.tv-auth-app .startup {
+  flex: 1;
+  min-height: 0;
+  color: var(--w-text);
+  background: transparent;
+}
+
+.tv-auth-app .startup-copy,
+.tv-auth-app .startup-status {
+  color: var(--w-text-2);
+}
+
+.tv-auth-app .startup-spinner {
+  border-color: var(--w-border-strong);
+  border-top-color: var(--w-accent);
+}
+
+.tv-auth-titlebar {
+  padding: 0 12px 0 14px;
+}
+
+.tv-auth-titlebar .dw-brand {
+  min-width: auto;
+}
+
+.tv-auth-stage {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 20px;
+}
+
+.tv-auth-window {
+  width: 100%;
+  max-width: 860px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
+  border-radius: var(--w-radius-card);
+  border: var(--w-card-border-w) solid var(--w-card-border);
+  background: var(--w-surface-float);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--w-shadow-float);
+  overflow: hidden;
+  animation: dw-pop-in 160ms var(--w-ease);
+}
+
+.tv-auth-status-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 24px;
+  border-radius: var(--w-radius-card);
+  border: var(--w-card-border-w) solid var(--w-card-border);
+  background: var(--w-surface-float);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--w-shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ---- Left Showcase Panel (Workbench Masthead + OKLCH Mineral Timeline) ---- */
+.tv-auth-showcase {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--w-shell-panel);
+  border-right: 1px solid var(--w-shell-panel-border);
+  box-shadow: var(--w-shell-panel-inset);
+}
+
+.tv-auth-masthead {
+  padding: 22px 24px 18px;
+  background: var(--w-masthead-bg);
+  border-bottom: 1px solid var(--w-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tv-auth-masthead-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.tv-auth-masthead-chip {
+  font-size: 11px;
+  color: var(--w-text-3);
+}
+
+.tv-auth-masthead-date {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--w-text);
+  letter-spacing: -0.015em;
+}
+
+.tv-auth-masthead-sub {
+  font-size: 12px;
+  color: var(--w-text-2);
+}
+
+.tv-auth-preview {
+  flex: 1;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.tv-auth-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tv-auth-progress {
+  padding: 10px 12px;
+  border-radius: var(--w-radius-md);
+  border: 1px solid var(--w-border);
+  background: var(--w-progress-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tv-auth-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tv-auth-progress-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--w-text-2);
+}
+
+.tv-auth-progress-stats {
+  font-size: 11px;
+  color: var(--w-text-3);
+}
+
+.tv-auth-progress-track {
+  height: 5px;
+  border-radius: var(--w-radius-pill);
+  background: var(--w-progress-track);
+  overflow: hidden;
+}
+
+.tv-auth-progress-fill {
+  width: 66%;
+  height: 100%;
+  border-radius: var(--w-radius-pill);
+  background: var(--w-accent);
+}
+
+.tv-auth-preview-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+
+.tv-auth-preview-hour {
+  font-size: 11px;
+  color: var(--w-text-3);
+  padding-top: 6px;
+  text-align: right;
+}
+
+.tv-auth-preview-block {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  padding: 9px 11px 9px 12px;
+  border-radius: var(--w-radius-md);
+  border: 1px solid var(--ev-bd);
+  background: var(--ev-bg);
+  box-shadow: var(--w-event-shadow);
+  overflow: hidden;
+}
+
+.tv-auth-preview-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--ev-bar);
+}
+
+.tv-auth-preview-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tv-auth-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tv-auth-preview-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--w-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-auth-preview-meta {
+  font-size: 11px;
+  color: var(--ev-ink);
+}
+
+.tv-auth-now-divider {
+  display: flex;
+  align-items: center;
+  padding-left: 46px;
+  margin: 2px 0;
+}
+
+.tv-auth-now-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--w-radius-pill);
+  background: var(--w-now);
+  flex-shrink: 0;
+}
+
+.tv-auth-now-line {
+  flex: 1;
+  height: 1.5px;
+  background: var(--w-now-line);
+}
+
+.tv-auth-showcase-foot {
+  padding: 13px 22px;
+  border-top: 1px solid var(--w-border);
+  background: var(--w-panel);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tv-auth-pillar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--w-text-2);
+}
+
+.tv-auth-pillar i {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--w-radius-pill);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* ---- Right Auth Form Pane ---- */
+.tv-auth-pane {
+  padding: 28px 28px 26px;
+  background: var(--w-surface);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+}
+
+.tv-auth-pane-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tv-auth-mobile-date {
+  display: none;
+  font-size: 11.5px;
+  color: var(--w-text-3);
+}
+
+.tv-auth-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--w-text);
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+
+.tv-auth-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--w-text-2);
+  line-height: 1.55;
+}
+
+.tv-auth-banner {
+  padding: 10px 12px;
+  border-radius: var(--w-radius-md);
+  border: 1px solid var(--w-accent-border);
+  background: var(--w-banner-accent-bg);
+  color: var(--w-accent-ink);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.tv-auth-banner strong {
+  font-weight: 600;
+}
+
+.tv-auth-seg {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  padding: 2px;
+  border-radius: var(--w-radius-md);
+  border: 1px solid var(--w-seg-track-border);
+  background: var(--w-seg-track);
+  box-shadow: var(--w-seg-track-shadow);
+}
+
+.tv-auth-seg-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  border-radius: var(--w-radius-sm);
+  background: var(--w-seg-thumb);
+  border: 1px solid var(--w-seg-thumb-border);
+  box-shadow: var(--w-seg-thumb-shadow);
+  transition: transform 200ms var(--w-ease);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.tv-auth-seg-thumb.is-right {
+  transform: translateX(100%);
+}
+
+.tv-auth-seg-btn {
+  position: relative;
+  z-index: 1;
+  height: 30px;
+  border: none;
+  border-radius: var(--w-radius-sm);
+  background: transparent;
+  color: var(--w-text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 180ms var(--w-ease);
+}
+
+.tv-auth-seg-btn:hover:not(.is-active) {
+  color: var(--w-text);
+}
+
+.tv-auth-seg-btn.is-active {
+  color: var(--w-seg-active-text);
+  font-weight: 600;
+}
+
+.tv-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.tv-auth-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tv-auth-row-2 > * {
+  min-width: 0;
+}
+
+.tv-auth-field {
+  display: flex;
+  flex-direction: column;
+}
+
+.tv-auth-optional {
+  font-weight: 400;
+  color: var(--w-text-3);
+}
+
+.tv-auth-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  box-sizing: border-box;
+}
+
+.tv-auth-code-input {
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.tv-auth-error {
+  padding: 9px 11px;
+  border-radius: var(--w-radius-md);
+  border: 1px solid var(--w-rose-border);
+  background: var(--w-rose-soft);
+  color: var(--w-rose-text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.tv-auth-submit {
+  margin-top: 4px;
+  height: 36px;
+  width: 100%;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Terrazzo Architectural Parity */
+:root[data-style="terrazzo"] .tv-auth-window,
+:root[data-style="terrazzo"] .tv-auth-status-card {
+  border-width: var(--w-card-border-w);
+  border-color: var(--w-card-border);
+  box-shadow: var(--w-shadow-float);
+}
+
+:root[data-style="terrazzo"] .tv-auth-preview-block {
+  border-color: var(--w-border-strong);
+  box-shadow: none;
+}
+
+/* ---- TitleBar User Chip ---- */
+.tv-user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 6px;
+  border-radius: var(--w-radius-pill);
+  border: 1px solid var(--w-border-strong);
+  background: var(--w-btn-ghost-bg);
+  box-shadow: var(--w-btn-ghost-shadow);
+  color: var(--w-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  max-width: 150px;
+  transition: border-color var(--w-dur-fast) var(--w-ease), background-color var(--w-dur-fast) var(--w-ease);
+}
+
+:root[data-style="terrazzo"] .tv-user-chip {
+  border-radius: 0;
+}
+
+.tv-user-chip:hover {
+  border-color: var(--w-accent-border);
+  background: var(--w-btn-ghost-hover);
+}
+
+.tv-user-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--w-radius-pill);
+  background: var(--w-accent-soft);
+  color: var(--w-accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+:root[data-style="terrazzo"] .tv-user-avatar {
+  border-radius: 0;
+}
+
+.tv-user-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Account & Admin Settings ---- */
+.tv-role-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: var(--w-radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--w-accent-soft);
+  border: 1px solid var(--w-accent-border);
+  color: var(--w-accent-ink);
+}
+
+:root[data-style="terrazzo"] .tv-role-pill {
+  border-radius: 0;
+}
+
+.tv-settings-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--w-border);
+}
+
+.tv-settings-inline-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.tv-settings-inline-row .dw-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+}
+
+.tv-invite-days {
+  flex: 0 0 120px !important;
+}
+
+.tv-admin-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--w-border);
+}
+
+.tv-invite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tv-invite-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--w-radius-md);
+  border: 1px solid var(--w-border);
+  background: var(--w-panel);
+  flex-wrap: wrap;
+}
+
+.tv-invite-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.tv-invite-code {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--w-text);
+}
+
+.tv-invite-note {
+  font-size: 12px;
+  color: var(--w-text-2);
+}
+
+.tv-invite-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* ---- Web In-Page Pomodoro Overlay Panel ---- */
+.tv-pomo-popover {
+  position: fixed;
+  top: 56px;
+  right: 16px;
+  width: min(360px, calc(100vw - 24px));
+  z-index: 950;
+  border-radius: var(--w-radius-card);
+  background: var(--w-surface-float);
+  backdrop-filter: blur(14px);
+  border: var(--w-card-border-w) solid var(--w-card-border);
+  box-shadow: var(--w-shadow-float);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  --phase: var(--w-tomato);
+}
+
+.tv-pomo-popover[data-phase="short"] {
+  --phase: var(--w-short-break);
+}
+
+.tv-pomo-popover[data-phase="long"] {
+  --phase: var(--w-long-break);
+}
+
+.tv-pomo-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tv-pomo-popover-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--w-text);
+}
+
+.tv-pomo-close {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.tv-pomo-flow-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 4px 4px;
+}
+
+.tv-pomo-flow-badge {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--w-accent-ink);
+}
+
+.tv-pomo-flow-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--w-text);
+}
+
+.tv-pomo-flow-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---- Cross-Platform Basic Responsive Safeguards ---- */
+@media (max-width: 780px) {
+  .tv-auth-stage {
+    padding: 18px 14px;
+    align-items: flex-start;
+  }
+
+  .tv-auth-window {
+    max-width: 420px;
+    grid-template-columns: 1fr;
+    margin: auto 0;
+  }
+
+  .tv-auth-showcase {
+    display: none;
+  }
+
+  .tv-auth-pane {
+    padding: 22px 20px;
+  }
+
+  .tv-auth-mobile-date {
+    display: block;
+  }
+}
+
+@media (max-width: 520px) {
+  .tv-auth-row-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .dw-brand {
+    min-width: auto;
+  }
+  .dw-brand-name {
+    display: none;
+  }
+  .tv-auth-titlebar .dw-brand-name {
+    display: inline;
+  }
+  .dw-workbench {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .dw-left-panel {
+    width: 100%;
+    max-height: 44vh;
+    border-right: none;
+    border-bottom: 1px solid var(--w-shell-panel-border);
+  }
+}
