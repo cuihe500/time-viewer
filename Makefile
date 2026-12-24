@@ -13,7 +13,7 @@ test-web:
 	cd web && npm test
 
 build-web:
-	cd web && npm run build
+	cd web && npm run build && touch dist/.gitkeep
 
 build-server: build-web
 	cd server && cargo build --release

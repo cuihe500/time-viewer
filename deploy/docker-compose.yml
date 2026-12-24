@@ -10,7 +10,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: time-viewer:1.0.0
+      args:
+        APP_VERSION: ${APP_VERSION:-1.0.0}
+    image: time-viewer:${APP_VERSION:-1.0.0}
     container_name: time-viewer
     restart: unless-stopped
     user: "10001:10001"
