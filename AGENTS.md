@@ -99,7 +99,25 @@ time-viewer/
 
 ---
 
-## 5. 研发与提交门禁
+## 5. 语义化版本（SemVer 2.0.0）与自动化发布流水线
+
+本项目严格遵循 [SemVer 2.0.0](https://semver.org/lang/zh-CN/) 规范，并在 `.github/workflows/` 维护公开安全的自动化流水线（严禁在 workflow 中硬编码任何服务器 IP、域名或 SSH 私钥）：
+
+| 触发事件 | 版本命名规范（SemVer 2.0.0） | GHCR 产物标签 | 目标环境 |
+|---|---|---|---|
+| **PR → `main`**（`ci.yml`） | 校验 `server/Cargo.toml` 与 `web/package.json` 版本一致且合法 | 仅测试不推送 | 研发门禁 |
+| **推送 `main`**（`release.yml`） | 自动基于最新正式标签推导下一小版本开发预发布号：`<X>.<Y+1>.0-dev.<YYYYMMDD>.<run>+<shortsha>`（OCI 标签将 `+` 映射为 `-`） | `ghcr.io/<owner>/time-viewer:<oci_tag>` + `:staging` | 测试环境 |
+| **推送 `v*` 标签**（`release.yml`） | 严格校验 SemVer 2.0.0（如 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.0-rc.1`）；正式版需同步更新 `Cargo.toml` 与 `package.json` 版本号 | `ghcr.io/<owner>/time-viewer:<oci_tag>` + `:production`（非预发布另标 `:latest`）并自动生成 GitHub Release | 生产环境 |
+
+- **变更级别约定**：
+  - `MAJOR`（主版本，如 `v2.0.0`）：不兼容的数据结构/API/架构变更；
+  - `MINOR`（次版本，如 `v1.1.0`）：向下兼容的新功能；
+  - `PATCH`（修订号，如 `v1.0.1`）：向下兼容的缺陷修复或样式微调；
+  - 预发布/构建元数据（`-rc.1`、`-dev.YYYYMMDD.N+<sha>`）：严格按 SemVer §9–§11 排序。
+
+---
+
+## 6. 研发与提交门禁
 
 每次提交前必须保证以下门禁全部通过（或直接运行 `make check`）：
 

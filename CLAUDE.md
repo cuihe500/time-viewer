@@ -33,7 +33,10 @@
 
 ---
 
-## 3. 提交门禁
+## 3. 语义化版本、流水线与提交门禁
+
+- 版本号严格遵循 [SemVer 2.0.0](https://semver.org/lang/zh-CN/)，`server/Cargo.toml` 与 `web/package.json` 必须保持一致；
+- `.github/workflows/release.yml` 按规则将 `main` 推送发布至 `:staging` 通道（`<X>.<Y+1>.0-dev.<YYYYMMDD>.<run>+<shortsha>`），将合法 `v*` SemVer 标签发布至 `:production` 通道并自动创建 GitHub Release；严禁在任何公开 workflow 中写入私有服务器地址或凭据。
 
 提交前必须运行 `make check` 全部通过（且 `web/dist/.gitkeep` 保持洁净）：
 - `cd web && npm test`（61 项前端单测）

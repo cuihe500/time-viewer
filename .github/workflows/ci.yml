@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Web & Server Checks
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Setup Rust 1.88
+        uses: dtolnay/rust-toolchain@1.88.0
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server -> target
+
+      - name: Verify SemVer manifest alignment
+        run: |
+          python3 - <<'PY'
+          import json, re, pathlib, tomllib
+
+          semver_re = re.compile(
+              r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+              r"(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)"
+              r"(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?"
+              r"(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$"
+          )
+          cargo_ver = tomllib.loads(pathlib.Path("server/Cargo.toml").read_text())["package"]["version"]
+          web_ver = json.loads(pathlib.Path("web/package.json").read_text())["version"]
+          assert semver_re.match(cargo_ver), f"Invalid Cargo.toml SemVer: {cargo_ver}"
+          assert semver_re.match(web_ver), f"Invalid package.json SemVer: {web_ver}"
+          assert cargo_ver == web_ver, f"Version mismatch: Cargo.toml={cargo_ver} vs package.json={web_ver}"
+          print(f"Manifest SemVer verified: {cargo_ver}")
+          PY
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Run web tests and build
+        working-directory: web
+        run: |
+          npm test
+          npm run build
+
+      - name: Run Rust server tests
+        working-directory: server
+        run: cargo test --locked

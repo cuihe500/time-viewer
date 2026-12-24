@@ -1,0 +1,234 @@
+name: Build & Publish Container
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: publish-${{ startsWith(github.ref, 'refs/tags/') && 'production' || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify & Compute SemVer
+    runs-on: ubuntu-24.04
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
+      app_version: ${{ steps.version.outputs.app_version }}
+      oci_tag: ${{ steps.version.outputs.oci_tag }}
+      is_tag: ${{ steps.version.outputs.is_tag }}
+      is_prerelease: ${{ steps.version.outputs.is_prerelease }}
+      tag_name: ${{ steps.version.outputs.tag_name }}
+    steps:
+      - name: Checkout repository with full tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate & compute SemVer 2.0.0 metadata
+        id: version
+        env:
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, pathlib, re, subprocess, sys, tomllib
+
+          SEMVER_RE = re.compile(
+              r"^(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
+              r"(?:-(?P<prerelease>(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)"
+              r"(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?"
+              r"(?:\+(?P<build>[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$"
+          )
+
+          ref = os.environ["GITHUB_REF"]
+          ref_name = os.environ["GITHUB_REF_NAME"]
+          short_sha = os.environ["GITHUB_SHA"][:7]
+          run_num = os.environ["GITHUB_RUN_NUMBER"]
+
+          cargo_ver = tomllib.loads(pathlib.Path("server/Cargo.toml").read_text())["package"]["version"]
+          web_ver = json.loads(pathlib.Path("web/package.json").read_text())["version"]
+          if not SEMVER_RE.match(cargo_ver) or not SEMVER_RE.match(web_ver) or cargo_ver != web_ver:
+              sys.exit(f"ERROR: Invalid or mismatched manifest versions: Cargo.toml={cargo_ver}, package.json={web_ver}")
+
+          if ref.startswith("refs/tags/"):
+              if not ref_name.startswith("v"):
+                  sys.exit(f"ERROR: Release tag must start with 'v': {ref_name}")
+              ver = ref_name[1:]
+              m = SEMVER_RE.match(ver)
+              if not m:
+                  sys.exit(f"ERROR: Tag '{ref_name}' is not valid SemVer 2.0.0 (expected vMAJOR.MINOR.PATCH[-prerelease][+build])")
+              channel = "production"
+              app_version = ver
+              # OCI tags disallow '+', so map build metadata separator '+' -> '-' for container tag only.
+              oci_tag = ver.replace("+", "-")
+              is_tag = "true"
+              is_prerelease = "true" if m.group("prerelease") else "false"
+              tag_name = ref_name
+              if f"{m.group('major')}.{m.group('minor')}.{m.group('patch')}" != cargo_ver.split("-")[0].split("+")[0]:
+                  print(f"::warning::Tag core version ({ref_name}) differs from manifest version ({cargo_ver}); consider keeping Cargo.toml and package.json synchronized.")
+          else:
+              # Compute next SemVer 2.0.0 pre-release from latest reachable SemVer tag (or manifest version).
+              tags_raw = subprocess.check_output(["git", "tag", "--merged", "HEAD", "--list", "v*"], text=True).splitlines()
+              parsed_tags = []
+              for t in tags_raw:
+                  mt = SEMVER_RE.match(t[1:]) if t.startswith("v") else None
+                  if mt and not mt.group("prerelease"):
+                      parsed_tags.append((int(mt.group("major")), int(mt.group("minor")), int(mt.group("patch"))))
+              if parsed_tags:
+                  maj, min_, _ = max(parsed_tags)
+                  next_core = f"{maj}.{min_ + 1}.0"
+              else:
+                  mc = SEMVER_RE.match(cargo_ver)
+                  next_core = f"{mc.group('major')}.{mc.group('minor')}.{mc.group('patch')}"
+
+              date_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d")
+              channel = "staging"
+              # SemVer 2.0.0 §9 + §10: pre-release 'dev.<YYYYMMDD>.<run>' + build metadata '+<shortsha>'
+              app_version = f"{next_core}-dev.{date_utc}.{run_num}+{short_sha}"
+              oci_tag = f"{next_core}-dev.{date_utc}.{run_num}-{short_sha}"
+              is_tag = "false"
+              is_prerelease = "true"
+              tag_name = ""
+
+          out = pathlib.Path(os.environ["GITHUB_OUTPUT"])
+          with out.open("a", encoding="utf-8") as f:
+              f.write(f"channel={channel}\n")
+              f.write(f"app_version={app_version}\n")
+              f.write(f"oci_tag={oci_tag}\n")
+              f.write(f"is_tag={is_tag}\n")
+              f.write(f"is_prerelease={is_prerelease}\n")
+              f.write(f"tag_name={tag_name}\n")
+
+          print(f"channel={channel} app_version={app_version} oci_tag={oci_tag} is_prerelease={is_prerelease}")
+          PY
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Setup Rust 1.88
+        uses: dtolnay/rust-toolchain@1.88.0
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server -> target
+
+      - name: Run web tests and build
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Run Rust server tests
+        working-directory: server
+        run: cargo test --locked
+
+  publish:
+    name: Build & Push ARM64 Image (${{ needs.verify.outputs.channel }})
+    needs: verify
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image tags
+        id: meta
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+          CHANNEL: ${{ needs.verify.outputs.channel }}
+          OCI_TAG: ${{ needs.verify.outputs.oci_tag }}
+          IS_TAG: ${{ needs.verify.outputs.is_tag }}
+          IS_PRERELEASE: ${{ needs.verify.outputs.is_prerelease }}
+        run: |
+          IMAGE="ghcr.io/${REPO_OWNER,,}/time-viewer"
+          {
+            echo "image=${IMAGE}"
+            echo "tags<<EOF"
+            echo "${IMAGE}:${OCI_TAG}"
+            echo "${IMAGE}:${CHANNEL}"
+            if [ "${IS_TAG}" = "true" ] && [ "${IS_PRERELEASE}" = "false" ]; then
+              echo "${IMAGE}:latest"
+            fi
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Build and push immutable linux/arm64 image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/arm64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            APP_VERSION=${{ needs.verify.outputs.app_version }}
+          labels: |
+            org.opencontainers.image.title=Time Viewer
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.app_version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+            io.timeviewer.channel=${{ needs.verify.outputs.channel }}
+            io.timeviewer.immutable_tag=${{ needs.verify.outputs.oci_tag }}
+          cache-from: type=gha,scope=time-viewer-arm64
+          cache-to: type=gha,mode=max,scope=time-viewer-arm64
+
+      - name: Create or update GitHub Release (tags only)
+        if: needs.verify.outputs.is_tag == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.verify.outputs.tag_name }}
+          APP_VERSION: ${{ needs.verify.outputs.app_version }}
+          OCI_TAG: ${{ needs.verify.outputs.oci_tag }}
+          IMAGE: ${{ steps.meta.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IS_PRERELEASE: ${{ needs.verify.outputs.is_prerelease }}
+        run: |
+          NOTES=$(cat <<EOF
+          ### Container Image (linux/arm64)
+
+          - Immutable reference: \`${IMAGE}:${OCI_TAG}@${DIGEST}\`
+          - App version (SemVer 2.0.0): \`${APP_VERSION}\`
+          EOF
+          )
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            gh release edit "${TAG_NAME}" --notes "${NOTES}"
+          else
+            EXTRA_FLAGS=""
+            if [ "${IS_PRERELEASE}" = "true" ]; then
+              EXTRA_FLAGS="--prerelease"
+            fi
+            gh release create "${TAG_NAME}" \
+              --title "Time Viewer ${TAG_NAME}" \
+              --generate-notes \
+              --notes "${NOTES}" \
+              ${EXTRA_FLAGS}
+          fi

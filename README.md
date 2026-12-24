@@ -87,6 +87,15 @@ cd server && TEST_DATABASE_URL="postgres://user:pass@127.0.0.1:5432/test_db" car
 
 ---
 
+## 版本规范与自动化 CI/CD
+
+本项目严格遵循 **[语义化版本 2.0.0（SemVer）](https://semver.org/lang/zh-CN/)**，通过 GitHub Actions（`.github/workflows/ci.yml` 与 `release.yml`）在原生 ARM64 环境下自动完成测试、不可变镜像构建与 GHCR 发布：
+
+- **`main` 分支推送**：自动生成符合 SemVer §9–§10 的开发预发布版本号 `<X>.<Y+1>.0-dev.<YYYYMMDD>.<run>+<shortsha>`，推送不可变镜像与 `:staging` 通道指针（对应测试环境自动部署）。
+- **`v*` SemVer 标签推送**（如 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.0-rc.1`）：校验标签严格符合 SemVer 2.0.0，推送不可变镜像与 `:production` 通道指针（正式版另标 `:latest`）并自动创建 GitHub Release（对应生产环境自动部署）。
+
+---
+
 ## 项目文档导航
 
 - [AGENTS.md](./AGENTS.md)：仓库级工程契约、目录地图、多用户隔离铁律与提交门禁

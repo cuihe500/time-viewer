@@ -120,3 +120,10 @@ time-viewer (Rust 1.88 / Axum 0.8, UID 10001, :8080)
 1. **`web-builder`（`node:22-bookworm-slim`）**：执行 `npm ci && npm run build` 产出 `web/dist`。
 2. **`server-builder`（`rust:1.88-bookworm`）**：注入 `ARG APP_VERSION`，复制 `data/`、`web/dist` 与 `server/`，执行 `cargo build --release --locked --bin time-viewer`。
 3. **`runtime`（`debian:bookworm-slim`）**：安装 `ca-certificates`、`tzdata`、`curl`，创建 `UID/GID 10001` 非特权用户，透传 `APP_VERSION` 环境变量，仅拷贝单二进制 `/app/time-viewer` 并内置 `HEALTHCHECK`。
+
+### 5.3 CI/CD 与 SemVer 2.0.0 发布流水线（`.github/workflows/`）
+1. **`ci.yml`**：PR 至 `main` 时校验 `Cargo.toml` / `package.json` 的 SemVer 一致性，并运行前端 61 项单测、TypeScript 构建与 Rust 集成测试。
+2. **`release.yml`**：
+   - `verify` 作业在 `ubuntu-24.04` 校验 SemVer 2.0.0 合规性、计算通道与版本号并执行全量测试。
+   - `publish` 作业在原生 ARM64 Runner（`ubuntu-24.04-arm`）构建 `linux/arm64` 单架构镜像，写入 `org.opencontainers.image.version`、`io.timeviewer.channel` 与 `io.timeviewer.immutable_tag` 等 OCI 标签，推送不可变 SemVer 标签与通道指针（`main` → `:staging`；`v*` 标签 → `:production`，正式版另推 `:latest` 并自动创建 GitHub Release）。
+   - 下游运行节点采用零入站密钥拉取式 GitOps 轻量检查通道摘要，解析不可变 SemVer 标签并按 `<image>:<immutable_tag>@<digest>` 锁定部署，健康检查失败自动回滚。
